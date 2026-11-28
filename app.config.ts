@@ -130,12 +130,12 @@ const config: ExpoConfig = {
     [
       "expo-splash-screen",
       {
-        image: "./assets/images/splash-icon.png",
+        image: "./assets/images/hisham-accounting-mark.png",
         imageWidth: 200,
         resizeMode: "contain",
-        backgroundColor: "#ffffff",
+        backgroundColor: "#00201C",
         dark: {
-          backgroundColor: "#000000",
+          backgroundColor: "#00201C",
         },
       },
     ],
