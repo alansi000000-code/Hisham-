@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -233,11 +234,12 @@ export default function HomeScreen() {
         >
           <View style={styles.topLine}>
             <View style={styles.brandMark}>
-              <Text style={styles.brandMarkText}>ص</Text>
+              <Image source={require("../../assets/images/hisham-accounting-mark.png")} style={styles.brandMarkImage} resizeMode="contain" />
             </View>
             <View style={styles.brandCopy}>
-              <Text style={styles.eyebrow}>أداة تفريغ محاسبي محلية</Text>
-              <Text style={styles.brandName}>HISHAM</Text>
+              <Text style={styles.eyebrow}>أداة تفريغ محاسبي هشام</Text>
+              <Text style={styles.brandName}>Hisham</Text>
+              <Text style={styles.brandTagline}>سرعة ودقة في الأداء</Text>
             </View>
             <View style={styles.offlineBadge}>
               <View style={styles.offlineDot} />
@@ -436,11 +438,12 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 18 },
   topLine: { flexDirection: "row-reverse", alignItems: "center", marginTop: 8, gap: 10 },
-  brandMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: COLORS.teal, alignItems: "center", justifyContent: "center" },
-  brandMarkText: { color: "#fff", fontSize: 23, fontWeight: "800" },
+  brandMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: COLORS.tealDark, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  brandMarkImage: { width: 36, height: 36 },
   brandCopy: { flex: 1, alignItems: "flex-end" },
   eyebrow: { color: COLORS.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
   brandName: { color: COLORS.ink, fontSize: 18, fontWeight: "800", marginTop: 1 },
+  brandTagline: { color: COLORS.teal, fontSize: 10, fontWeight: "700", marginTop: 1 },
   offlineBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 5, backgroundColor: COLORS.tealPale, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999 },
   offlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.teal },
   offlineText: { color: COLORS.tealDark, fontSize: 10, fontWeight: "800" },
