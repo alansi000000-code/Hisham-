@@ -28,8 +28,8 @@ describe("notification parser", () => {
     const row = parseNotification("محفظة\nالمرجع: 12345\nالمبلغ: 100", "a.jpg", "3");
     const csv = toCsv([row]);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toContain("المؤسسة/شركة الصرافة;الفرع;نوع العملية;رقم المرجع/الإشعار");
-    expect(csv).toContain("غير واضح;غير واضح;إيداع محفظة;12345");
+    expect(csv).toContain("المؤسسة/شركة الصرافة;الفرع;نوع العملية;المبلغ;رقم المرجع/الإشعار");
+    expect(csv).toContain("غير واضح;غير واضح;إيداع محفظة;100;12345");
   });
 
   it("extracts exchange receipt fields in label/value layouts", () => {
@@ -131,5 +131,18 @@ describe("notification parser", () => {
     expect(credit.qasimiDescriptionNumbers).toContain("2026");
     expect(credit.qasimiCommission).toBe("");
     expect(credit.qasimiAmountIncludingCommission).toBe("");
+  });
+
+  it("applies owner-customized classification patterns", () => {
+    const row = parseNotification("ملف الشركة الخاصة\nالمبلغ: 100", "custom.jpg", "custom", {
+      rules: [{ id: "classification", enabled: true, value: "wallet:ملف الشركة الخاصة;qasimi:مستند الشركة الخاصة" }],
+    });
+    expect(row.documentType).toBe("مستندات محفظة جيب");
+  });
+
+  it("exports only the owner-selected CSV columns", () => {
+    const row = parseNotification("محفظة\nالمرجع: 12345\nالمبلغ: 100", "a.jpg", "12");
+    const csv = toCsv([row], ["reference", "amount"]);
+    expect(csv.split("\r\n")[0]).toBe("\uFEFFرقم المرجع/الإشعار;المبلغ");
   });
 });

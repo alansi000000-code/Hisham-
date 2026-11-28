@@ -1,7 +1,7 @@
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
+import { AdminPanel } from "@/components/admin-panel";
 import {
   DEMO_OCR_TEXT,
   parseNotification,
@@ -23,22 +24,23 @@ import {
   type ReviewState,
 } from "@/lib/notification-parser";
 import { recognizeLocalText } from "@/lib/ocr-adapter";
+import { loadAdminSettings, type SettingsProfile } from "@/lib/admin-settings";
 
 const COLORS = {
-  ink: "#16343b",
-  muted: "#6b7d80",
-  teal: "#0f766e",
-  tealDark: "#0b4f4b",
-  tealPale: "#e3f2ee",
-  canvas: "#f7f4ec",
-  card: "#ffffff",
-  line: "#e4e8e3",
-  amber: "#b45309",
-  amberPale: "#fff2dc",
-  red: "#b42318",
-  redPale: "#ffebe8",
-  green: "#177245",
-  greenPale: "#e4f5e9",
+  ink: "#191c1b",
+  muted: "#404946",
+  teal: "#006a60",
+  tealDark: "#00201c",
+  tealPale: "#74f8e5",
+  canvas: "#f9f9f7",
+  card: "#f1f2f0",
+  line: "#bfc9c5",
+  amber: "#8a5700",
+  amberPale: "#ffdda6",
+  red: "#ba1a1a",
+  redPale: "#ffdad6",
+  green: "#2e7d32",
+  greenPale: "#c3e8c5",
 };
 
 function StatusPill({ state }: { state: ReviewState }) {
@@ -92,6 +94,12 @@ export default function HomeScreen() {
   const [resultTab, setResultTab] = useState<"summary" | "qasimi" | "wallet" | "raw">("summary");
   const [resultFilter, setResultFilter] = useState<"all" | ReviewState>("all");
   const [qasimiFilter, setQasimiFilter] = useState<"all" | "مدين" | "دائن">("all");
+  const [adminPanelVisible, setAdminPanelVisible] = useState(false);
+  const [adminSettings, setAdminSettings] = useState<SettingsProfile>();
+
+  useEffect(() => {
+    loadAdminSettings().then(setAdminSettings);
+  }, []);
 
   const readyCount = useMemo(() => rows.filter((row) => row.reviewState === "جاهز").length, [rows]);
   const reviewCount = rows.length - readyCount;
@@ -135,9 +143,9 @@ export default function HomeScreen() {
       try {
         const result = await recognizeLocalText(asset.uri, sourceName);
         engine = result.engine;
-        nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`));
+        nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`, adminSettings));
       } catch (error) {
-        const fallback = parseNotification("", sourceName, `${Date.now()}-${index}`);
+        const fallback = parseNotification("", sourceName, `${Date.now()}-${index}`, adminSettings);
         fallback.statement = "تعذر تشغيل OCR المحلي — مراجعة يدوية [خطأ في القراءة]";
         fallback.reviewState = "خطأ في القراءة";
         fallback.rawText = error instanceof Error ? error.message : "تعذر تشغيل محرك OCR";
@@ -156,7 +164,7 @@ export default function HomeScreen() {
   }
 
   function loadDemo() {
-    const demo = parseNotification(DEMO_OCR_TEXT, "مثال إشعار محفظة", `demo-${Date.now()}`);
+    const demo = parseNotification(DEMO_OCR_TEXT, "مثال إشعار محفظة", `demo-${Date.now()}`, adminSettings);
     setAssets([]);
     setRows([demo]);
     setLastEngine("بيانات مثال محلية");
@@ -173,7 +181,7 @@ export default function HomeScreen() {
       return;
     }
     try {
-      const csv = toCsv(rows);
+      const csv = toCsv(rows, adminSettings?.csvColumns);
       const filename = `كشف-الإشعارات-${new Date().toISOString().slice(0, 10)}.csv`;
       if (Platform.OS === "web") {
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -414,8 +422,12 @@ export default function HomeScreen() {
           )}
 
           <Text style={styles.footerNote}>المعالجة محلية · راجع الحقول قبل اعتماد الكشف</Text>
+          <Pressable onPress={() => setAdminPanelVisible(true)} style={styles.ownerAccess} accessibilityRole="button" accessibilityLabel="دخول المالك">
+            <Text style={styles.ownerAccessText}>دخول المالك والإعدادات</Text>
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+      <AdminPanel visible={adminPanelVisible} onClose={() => setAdminPanelVisible(false)} onSettingsChanged={setAdminSettings} />
     </ScreenContainer>
   );
 }
@@ -505,7 +517,9 @@ const styles = StyleSheet.create({
   emptyIconText: { color: COLORS.teal, fontSize: 28 },
   emptyTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800" },
   emptyText: { color: COLORS.muted, fontSize: 11, lineHeight: 18, textAlign: "center", maxWidth: 270 },
-  footerNote: { color: "#93a19e", fontSize: 10, textAlign: "center", marginTop: 2 },
+  footerNote: { color: "#707975", fontSize: 10, textAlign: "center", marginTop: 2 },
+  ownerAccess: { minHeight: 44, borderRadius: 16, borderWidth: 1, borderColor: "#bfc9c5", alignItems: "center", justifyContent: "center", backgroundColor: "#edeeec" },
+  ownerAccessText: { color: "#404946", fontSize: 11, fontWeight: "800" },
   disabled: { opacity: 0.48 },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
 });

@@ -61,6 +61,12 @@ export type ParsedNotification = {
   reviewState: ReviewState;
 };
 
+type SettingsProfile = { rules?: Array<{ id: string; enabled: boolean; value: string }> };
+const DEFAULT_SETTINGS: SettingsProfile = { rules: [] };
+function ruleEnabled(settings: SettingsProfile | undefined, id: string) {
+  return settings?.rules?.find((rule) => rule.id === id)?.enabled ?? true;
+}
+
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 const EASTERN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 
@@ -124,7 +130,7 @@ function classificationText(text: string) {
     .replace(/[\s\u200f\u200e:_#|،؛,./\\-]+/g, "");
 }
 
-export function classifyDocument(text: string): DocumentType {
+export function classifyDocument(text: string, settings: SettingsProfile = DEFAULT_SETTINGS): DocumentType {
   const normalized = classificationText(text);
   const walletSignals = [
     [/جيب|jawib|jaib|wallet/, 8],
@@ -141,18 +147,25 @@ export function classifyDocument(text: string): DocumentType {
     [/مبلغالحساب|عملهالحساب/, 4],
     [/السيد/, 2],
   ] as const;
-  const walletScore = walletSignals.reduce((score, [pattern, weight]) => score + (pattern.test(normalized) ? weight : 0), 0);
-  const qasimiScore = qasimiSignals.reduce((score, [pattern, weight]) => score + (pattern.test(normalized) ? weight : 0), 0);
+  const customClassification = settings.rules?.find((rule) => rule.id === "classification")?.value;
+  const walletCustom = customClassification?.match(/wallet\s*[:=]\s*([^;]+)/i)?.[1] || "جيب|jawib|jaib|wallet";
+  const qasimiCustom = customClassification?.match(/qasimi\s*[:=]\s*([^;]+)/i)?.[1] || "القاسمي|moneyexchange|exchange";
+  const walletScore = walletSignals.reduce((score, [pattern, weight]) => score + (pattern.test(normalized) ? weight : 0), 0)
+    + (new RegExp(classificationText(walletCustom), "i").test(normalized) ? 10 : 0);
+  const qasimiScore = qasimiSignals.reduce((score, [pattern, weight]) => score + (pattern.test(normalized) ? weight : 0), 0)
+    + (new RegExp(classificationText(qasimiCustom), "i").test(normalized) ? 10 : 0);
   if (walletScore === 0 && qasimiScore === 0) return "غير محدد";
   if (walletScore > qasimiScore) return "مستندات محفظة جيب";
   if (qasimiScore > walletScore) return "مستندات شركة القاسمي";
   return /جيب|jawib|jaib|wallet/i.test(text) ? "مستندات محفظة جيب" : "مستندات شركة القاسمي";
 }
 
-export function classifyNotification(text: string, documentType?: DocumentType): NotificationKind {
+export function classifyNotification(text: string, documentType?: DocumentType, settings: SettingsProfile = DEFAULT_SETTINGS): NotificationKind {
   if (documentType === "مستندات محفظة جيب") return "إيداع محفظة";
   if (documentType === "مستندات شركة القاسمي") return "حوالة صرافة";
-  return /محفظة|المحفظه|جيب|jawib|jaib|wallet|رصيد/i.test(text)
+  const customClassification = settings.rules?.find((rule) => rule.id === "classification")?.value;
+  const walletPattern = customClassification?.match(/wallet\s*[:=]\s*([^;]+)/i)?.[1] || "محفظة|جيب|jawib|jaib|wallet";
+  return new RegExp(`${walletPattern}|رصيد`, "i").test(text)
     ? "إيداع محفظة"
     : "حوالة صرافة";
 }
@@ -207,10 +220,10 @@ function wordsOnly(value: string) {
   return value.replace(/[0-9٠-٩۰-۹]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export function parseNotification(rawText: string, sourceName: string, id: string): ParsedNotification {
+export function parseNotification(rawText: string, sourceName: string, id: string, settings: SettingsProfile = DEFAULT_SETTINGS): ParsedNotification {
   const text = cleanText(rawText);
-  const documentType = classifyDocument(text);
-  const kind = classifyNotification(text, documentType);
+  const documentType = classifyDocument(text, settings);
+  const kind = classifyNotification(text, documentType, settings);
   const reference = numberAfterLabel(text, ["رقم\\s*المرجع", "المرجع", "مرجع", "الإشعار", "رقم\\s*الإشعار", "reference", "ref"])
     || cleanValue(firstMatch(text, [/(?:^|\n)([0-9]{5,})\s*(?:\n|$)/]))
     || "";
@@ -306,7 +319,8 @@ export function parseNotification(rawText: string, sourceName: string, id: strin
   const issues: string[] = [];
   if (!hasReference) issues.push("مراجعة يدوية");
   if (!hasAmount) issues.push("[خطأ في القراءة]");
-  const reviewState: ReviewState = !hasAmount ? "خطأ في القراءة" : !hasReference ? "مراجعة يدوية" : "جاهز";
+  const requiresReference = ruleEnabled(settings, "review-state");
+  const reviewState: ReviewState = !hasAmount ? "خطأ في القراءة" : requiresReference && !hasReference ? "مراجعة يدوية" : "جاهز";
   const statement = `${kind === "إيداع محفظة" ? "إيداع محفظة إلكترونية" : "حوالة/إشعار صرافة"}${issues.length ? ` — ${issues.join("، ")}` : " — مستخرج من صورة إشعار"}`;
 
   return {
@@ -375,11 +389,17 @@ function csvCell(value: string) {
 }
 
 export const CSV_HEADERS = [
-  "تصنيف المستند", "المؤسسة/شركة الصرافة", "الفرع", "نوع العملية", "رقم المرجع/الإشعار", "نوع الإشعار", "تاريخ الإشعار", "رقم الحوالة", "اسم مستلم الحوالة", "اسم مرسل الحوالة", "المبلغ قبل العمولة", "المبلغ بعد العمولة", "العمولة", "العملة", "تاريخ العملية", "وقت العملية", "تاريخ الطباعة", "وقت الطباعة", "رقم العملية", "رقم الحساب العام", "اسم المرسل", "هاتف المرسل", "حساب المرسل", "اسم المستلم/المستفيد", "هاتف المستفيد", "حساب المستفيد", "الغرض/البيان", "الموظف", "البيان المحاسبي", "النص الكامل المستخرج", "جيب: المبلغ", "جيب: عملة المبلغ", "جيب: رقم مرجع العملية", "جيب: العملية", "جيب: تاريخ ووقت العملية", "جيب: المستفيد", "جيب: المودع", "جيب: البيان", "القاسمي: السيد", "القاسمي: عملة الحساب", "القاسمي: مبلغ الحساب", "القاسمي: العمولة", "القاسمي: المبلغ شامل العمولة", "القاسمي: مستلم الحوالة", "القاسمي: مرسل الحوالة", "القاسمي: المرسل الدائن", "القاسمي: رقم الحوالة", "القاسمي: الرقم العام", "القاسمي: البيان", "القاسمي: أرقام البيان",
+  "تصنيف المستند", "المؤسسة/شركة الصرافة", "الفرع", "نوع العملية", "المبلغ", "رقم المرجع/الإشعار", "نوع الإشعار", "تاريخ الإشعار", "رقم الحوالة", "اسم مستلم الحوالة", "اسم مرسل الحوالة", "المبلغ قبل العمولة", "المبلغ بعد العمولة", "العمولة", "العملة", "تاريخ العملية", "وقت العملية", "تاريخ الطباعة", "وقت الطباعة", "رقم العملية", "رقم الحساب العام", "اسم المرسل", "هاتف المرسل", "حساب المرسل", "اسم المستلم/المستفيد", "هاتف المستفيد", "حساب المستفيد", "الغرض/البيان", "الموظف", "البيان المحاسبي", "النص الكامل المستخرج", "جيب: المبلغ", "جيب: عملة المبلغ", "جيب: رقم مرجع العملية", "جيب: العملية", "جيب: تاريخ ووقت العملية", "جيب: المستفيد", "جيب: المودع", "جيب: البيان", "القاسمي: السيد", "القاسمي: عملة الحساب", "القاسمي: مبلغ الحساب", "القاسمي: العمولة", "القاسمي: المبلغ شامل العمولة", "القاسمي: مستلم الحوالة", "القاسمي: مرسل الحوالة", "القاسمي: المرسل الدائن", "القاسمي: رقم الحوالة", "القاسمي: الرقم العام", "القاسمي: البيان", "القاسمي: أرقام البيان",
 ];
 
-export function toCsv(rows: ParsedNotification[]) {
-  const lines = [CSV_HEADERS, ...rows.map((row) => [row.documentType, row.institution, row.branch, row.operationType, row.reference, row.noticeType, row.noticeDate, row.transferNumber, row.transferRecipientName, row.transferSenderName, row.amountBeforeCommission, row.amountAfterCommission, row.commission, row.currency, row.date, row.time, row.printDate, row.printTime, row.transactionNumber, row.accountNumber, row.senderName, row.senderPhone, row.senderAccount, row.beneficiaryName, row.beneficiaryPhone, row.beneficiaryAccount, row.purpose, row.employee, row.statement, row.rawText, row.walletAmount, row.walletCurrency, row.reference, row.walletOperation, row.walletOperationDateTime, row.walletBeneficiary, row.walletDepositor, row.walletStatement, row.qasimiPerson, row.qasimiAccountCurrency, row.qasimiAccountAmount, row.qasimiCommission, row.qasimiAmountIncludingCommission, row.qasimiDebitRecipient, row.qasimiDebitSender, row.qasimiCreditSender, row.qasimiTransferNumber, row.qasimiGeneralNumber, row.qasimiDescription, row.qasimiDescriptionNumbers])]
+export const CSV_COLUMN_LABELS = {
+  documentType: "تصنيف المستند", institution: "المؤسسة/شركة الصرافة", branch: "الفرع", operationType: "نوع العملية", amount: "المبلغ", reference: "رقم المرجع/الإشعار", noticeType: "نوع الإشعار", noticeDate: "تاريخ الإشعار", transferNumber: "رقم الحوالة", transferRecipientName: "اسم مستلم الحوالة", transferSenderName: "اسم مرسل الحوالة", amountBeforeCommission: "المبلغ قبل العمولة", amountAfterCommission: "المبلغ بعد العمولة", commission: "العمولة", currency: "العملة", date: "تاريخ العملية", time: "وقت العملية", printDate: "تاريخ الطباعة", printTime: "وقت الطباعة", transactionNumber: "رقم العملية", accountNumber: "رقم الحساب العام", senderName: "اسم المرسل", senderPhone: "هاتف المرسل", senderAccount: "حساب المرسل", beneficiaryName: "اسم المستلم/المستفيد", beneficiaryPhone: "هاتف المستفيد", beneficiaryAccount: "حساب المستفيد", purpose: "الغرض/البيان", employee: "الموظف", statement: "البيان المحاسبي", rawText: "النص الكامل المستخرج", walletAmount: "جيب: المبلغ", walletCurrency: "جيب: عملة المبلغ", walletOperation: "جيب: العملية", walletOperationDateTime: "جيب: تاريخ ووقت العملية", walletBeneficiary: "جيب: المستفيد", walletDepositor: "جيب: المودع", walletStatement: "جيب: البيان", qasimiPerson: "القاسمي: السيد", qasimiAccountCurrency: "القاسمي: عملة الحساب", qasimiAccountAmount: "القاسمي: مبلغ الحساب", qasimiCommission: "القاسمي: العمولة", qasimiAmountIncludingCommission: "القاسمي: المبلغ شامل العمولة", qasimiDebitRecipient: "القاسمي: مستلم الحوالة", qasimiDebitSender: "القاسمي: مرسل الحوالة", qasimiCreditSender: "القاسمي: المرسل الدائن", qasimiTransferNumber: "القاسمي: رقم الحوالة", qasimiGeneralNumber: "القاسمي: الرقم العام", qasimiDescription: "القاسمي: البيان", qasimiDescriptionNumbers: "القاسمي: أرقام البيان",
+};
+export type CsvColumnKey = keyof typeof CSV_COLUMN_LABELS;
+
+export function toCsv(rows: ParsedNotification[], columns: CsvColumnKey[] = Object.keys(CSV_COLUMN_LABELS) as CsvColumnKey[]) {
+  const safeColumns = columns.length ? columns : Object.keys(CSV_COLUMN_LABELS) as CsvColumnKey[];
+  const lines = [[...safeColumns.map((column) => CSV_COLUMN_LABELS[column])], ...rows.map((row) => safeColumns.map((column) => row[column]))]
     .map((line) => line.map(csvCell).join(";"));
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
