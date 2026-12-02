@@ -15,10 +15,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { ScreenContainer } from "@/components/screen-container";
 import { AdminPanel } from "@/components/admin-panel";
 import {
-  DEMO_OCR_TEXT,
   parseNotification,
   toCsv,
   type ParsedNotification,
@@ -26,6 +26,8 @@ import {
 } from "@/lib/notification-parser";
 import { recognizeLocalText } from "@/lib/ocr-adapter";
 import { loadAdminSettings, type SettingsProfile } from "@/lib/admin-settings";
+
+type BottomTab = "workspace" | "review" | "export" | "settings";
 
 const COLORS = {
   ink: "#191c1b",
@@ -97,6 +99,7 @@ export default function HomeScreen() {
   const [qasimiFilter, setQasimiFilter] = useState<"all" | "مدين" | "دائن">("all");
   const [adminPanelVisible, setAdminPanelVisible] = useState(false);
   const [adminSettings, setAdminSettings] = useState<SettingsProfile>();
+  const [activeTab, setActiveTab] = useState<BottomTab>("workspace");
 
   useEffect(() => {
     loadAdminSettings().then(setAdminSettings);
@@ -164,21 +167,13 @@ export default function HomeScreen() {
     setProcessing(false);
   }
 
-  function loadDemo() {
-    const demo = parseNotification(DEMO_OCR_TEXT, "مثال إشعار محفظة", `demo-${Date.now()}`, adminSettings);
-    setAssets([]);
-    setRows([demo]);
-    setLastEngine("بيانات مثال محلية");
-    setNotice("تم تحميل نتيجة مثال — يمكنك تعديلها ثم تصديرها");
-  }
-
   function updateRow(id: string, field: keyof ParsedNotification, value: string) {
     setRows((current) => current.map((row) => row.id === id ? { ...row, [field]: value } : row));
   }
 
   async function exportCsv() {
     if (!rows.length) {
-      setNotice("اختر صوراً أو حمّل المثال أولاً");
+      setNotice("اختر صوراً ثم شغّل المعالجة أولاً");
       return;
     }
     try {
@@ -226,20 +221,21 @@ export default function HomeScreen() {
 
   return (
     <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#f7f4ec]" safeAreaClassName="bg-[#f7f4ec]">
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
+          {activeTab === "workspace" && <>
           <View style={styles.topLine}>
             <View style={styles.brandMark}>
               <Image source={require("../../assets/images/hisham-accounting-mark.png")} style={styles.brandMarkImage} resizeMode="contain" />
             </View>
             <View style={styles.brandCopy}>
-              <Text style={styles.eyebrow}>أداة تفريغ محاسبي هشام</Text>
-              <Text style={styles.brandName}>Hisham</Text>
-              <Text style={styles.brandTagline}>سرعة ودقة في الأداء</Text>
+              <Text style={styles.brandName}>هيش فلو | HishFlow</Text>
+              <Text style={styles.brandTagline}>للتدقيق المالي وأتمتة الأعمال</Text>
             </View>
             <View style={styles.offlineBadge}>
               <View style={styles.offlineDot} />
@@ -248,17 +244,17 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.heroCard}>
-            <View style={styles.heroIcon}><Text style={styles.heroIconText}>↗</Text></View>
+            <Image source={require("../../assets/images/hishflow-interface-mark.jpg")} style={styles.heroImage} resizeMode="contain" />
             <View style={styles.heroCopy}>
-              <Text style={styles.heroTitle}>من صورة إشعار إلى كشف مرتب</Text>
-              <Text style={styles.heroSubtitle}>استخرج الحقول، راجعها، وشارك ملف Excel خلال دقائق.</Text>
+              <Text style={styles.heroTitle}>تحضير بيانات مالية من صورة إشعار</Text>
+              <Text style={styles.heroSubtitle}>افحص الخانات وراجعها من على التطبيق قبل تفريغها وتصديرها.</Text>
             </View>
           </View>
 
           <View style={styles.sectionHeader}>
             <View>
               <Text style={styles.sectionTitle}>ابدأ بالصور</Text>
-              <Text style={styles.sectionHint}>يدعم إشعارات الحوالات وإيداعات المحافظ</Text>
+              <Text style={styles.sectionHint}>يدعم كافة صور مستندات التعاملات الإلكترونية</Text>
             </View>
             <View style={styles.stepBadge}><Text style={styles.stepBadgeText}>01</Text></View>
           </View>
@@ -285,9 +281,6 @@ export default function HomeScreen() {
               {processing ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.buttonIcon}>↻</Text>}
               <Text style={styles.primaryButtonText}>{processing ? "جاري المعالجة…" : "بدء المعالجة"}</Text>
             </Pressable>
-            <Pressable onPress={loadDemo} disabled={processing} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-              <Text style={styles.secondaryButtonText}>تجربة مثال</Text>
-            </Pressable>
           </View>
 
           <View style={styles.statusCard}>
@@ -301,8 +294,9 @@ export default function HomeScreen() {
               </Text>
             </View>
           </View>
+          </>}
 
-          {rows.length > 0 && (
+          {rows.length > 0 && (activeTab === "review" || activeTab === "export") && (
             <>
               <View style={styles.resultsHeader}>
                 <View>
@@ -393,7 +387,7 @@ export default function HomeScreen() {
                 </View>
               ))}
 
-              <View style={styles.exportSection}>
+              {activeTab === "export" && <View style={styles.exportSection}>
                 <View style={styles.sectionHeaderCompact}>
                   <View>
                     <Text style={styles.sectionTitle}>03 · التصدير والمشاركة</Text>
@@ -411,24 +405,32 @@ export default function HomeScreen() {
                 <Pressable onPress={clearAll} style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}>
                   <Text style={styles.clearButtonText}>مسح النتائج والبدء من جديد</Text>
                 </Pressable>
-              </View>
+              </View>}
             </>
           )}
 
-          {!rows.length && (
-            <View style={styles.emptyCard}>
-              <View style={styles.emptyIcon}><Text style={styles.emptyIconText}>⌁</Text></View>
-              <Text style={styles.emptyTitle}>ستظهر النتائج هنا</Text>
-              <Text style={styles.emptyText}>بعد المعالجة ستتمكن من تعديل المرجع والمبلغ والبيان قبل إنشاء ملف CSV.</Text>
+          {(activeTab === "review" || activeTab === "export") && !rows.length && (
+            <View style={styles.noDataCard}>
+              <MaterialCommunityIcons name={activeTab === "review" ? "file-search-outline" : "file-export-outline"} size={32} color={COLORS.teal} />
+              <Text style={styles.noDataTitle}>{activeTab === "review" ? "لا توجد بيانات للمراجعة بعد" : "لا يوجد كشف جاهز للتصدير بعد"}</Text>
+              <Text style={styles.noDataText}>ابدأ من مساحة العمل، اختر صور المستندات، ثم شغّل المعالجة.</Text>
             </View>
           )}
-
-          <Text style={styles.footerNote}>المعالجة محلية · راجع الحقول قبل اعتماد الكشف</Text>
-          <Pressable onPress={() => setAdminPanelVisible(true)} style={styles.ownerAccess} accessibilityRole="button" accessibilityLabel="دخول المالك">
-            <Text style={styles.ownerAccessText}>دخول المالك والإعدادات</Text>
-          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+      <View style={styles.bottomNav}>
+        {([
+          ["workspace", "view-dashboard-outline", "مساحة العمل"],
+          ["review", "clipboard-text-search-outline", "المراجعة"],
+          ["export", "file-export-outline", "التصدير"],
+          ["settings", "tune-variant", "الإعدادات"],
+        ] as const).map(([tab, icon, label]) => (
+          <Pressable key={tab} onPress={() => { setActiveTab(tab); if (tab === "settings") setAdminPanelVisible(true); }} style={[styles.navItem, activeTab === tab && styles.navItemActive]} accessibilityRole="button" accessibilityLabel={label}>
+            <MaterialCommunityIcons name={icon} size={22} color={activeTab === tab ? COLORS.teal : COLORS.muted} />
+            <Text style={[styles.navLabel, activeTab === tab && styles.navLabelActive]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       <AdminPanel visible={adminPanelVisible} onClose={() => setAdminPanelVisible(false)} onSettingsChanged={setAdminSettings} />
     </ScreenContainer>
   );
@@ -436,7 +438,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  scrollContent: { paddingHorizontal: 20, paddingBottom: 36, gap: 18 },
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 118, gap: 18 },
   topLine: { flexDirection: "row-reverse", alignItems: "center", marginTop: 8, gap: 10 },
   brandMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: COLORS.tealDark, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   brandMarkImage: { width: 36, height: 36 },
@@ -448,8 +450,7 @@ const styles = StyleSheet.create({
   offlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.teal },
   offlineText: { color: COLORS.tealDark, fontSize: 10, fontWeight: "800" },
   heroCard: { backgroundColor: COLORS.tealDark, borderRadius: 24, padding: 20, flexDirection: "row-reverse", alignItems: "center", gap: 14, shadowColor: COLORS.tealDark, shadowOpacity: 0.14, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 3 },
-  heroIcon: { width: 50, height: 50, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
-  heroIconText: { color: "#fff", fontSize: 30, fontWeight: "300" },
+  heroImage: { width: 112, height: 66, borderRadius: 14, backgroundColor: "#fff" },
   heroCopy: { flex: 1, alignItems: "flex-end" },
   heroTitle: { color: "#fff", fontSize: 19, fontWeight: "800", textAlign: "right", lineHeight: 27 },
   heroSubtitle: { color: "#cce5df", fontSize: 12, lineHeight: 19, marginTop: 5, textAlign: "right" },
@@ -515,14 +516,14 @@ const styles = StyleSheet.create({
   chevronLight: { color: "#d8f4e9", fontSize: 29, transform: [{ rotate: "180deg" }] },
   clearButton: { alignItems: "center", paddingVertical: 5 },
   clearButtonText: { color: COLORS.muted, fontSize: 11, fontWeight: "700" },
-  emptyCard: { borderRadius: 20, backgroundColor: "#f0f5f0", borderWidth: 1, borderColor: "#dfebe1", padding: 20, alignItems: "center", gap: 7 },
-  emptyIcon: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#dcece3", alignItems: "center", justifyContent: "center", marginBottom: 2 },
-  emptyIconText: { color: COLORS.teal, fontSize: 28 },
-  emptyTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800" },
-  emptyText: { color: COLORS.muted, fontSize: 11, lineHeight: 18, textAlign: "center", maxWidth: 270 },
-  footerNote: { color: "#707975", fontSize: 10, textAlign: "center", marginTop: 2 },
-  ownerAccess: { minHeight: 44, borderRadius: 16, borderWidth: 1, borderColor: "#bfc9c5", alignItems: "center", justifyContent: "center", backgroundColor: "#edeeec" },
-  ownerAccessText: { color: "#404946", fontSize: 11, fontWeight: "800" },
+  noDataCard: { borderRadius: 20, backgroundColor: "#f0f5f0", borderWidth: 1, borderColor: "#dfebe1", padding: 24, alignItems: "center", gap: 8 },
+  noDataTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800", textAlign: "center" },
+  noDataText: { color: COLORS.muted, fontSize: 11, lineHeight: 18, textAlign: "center", maxWidth: 280 },
+  bottomNav: { position: "absolute", left: 12, right: 12, bottom: 12, minHeight: 72, borderRadius: 24, paddingHorizontal: 6, paddingVertical: 7, backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#d8e3de", flexDirection: "row-reverse", justifyContent: "space-around", shadowColor: COLORS.tealDark, shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 8 },
+  navItem: { minWidth: 72, flex: 1, borderRadius: 18, alignItems: "center", justifyContent: "center", gap: 3 },
+  navItemActive: { backgroundColor: "#e7f7f2" },
+  navLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "700" },
+  navLabelActive: { color: COLORS.tealDark, fontWeight: "900" },
   disabled: { opacity: 0.48 },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
 });
