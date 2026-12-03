@@ -26,7 +26,7 @@ import {
   type ReviewState,
 } from "@/lib/notification-parser";
 import { recognizeLocalText } from "@/lib/ocr-adapter";
-import { loadAdminSettings, type SettingsProfile } from "@/lib/admin-settings";
+import { loadAdminSettings, recordLearningCorrection, type SettingsProfile } from "@/lib/admin-settings";
 
 type BottomTab = "workspace" | "review" | "export" | "settings";
 
@@ -170,7 +170,13 @@ export default function HomeScreen() {
   }
 
   function updateRow(id: string, field: keyof ParsedNotification, value: string) {
-    setRows((current) => current.map((row) => row.id === id ? { ...row, [field]: value } : row));
+    setRows((current) => {
+      const row = current.find((item) => item.id === id);
+      if (row && adminSettings?.learning.enabled && adminSettings.learning.learnFromCorrections && row[field] !== value) {
+        void recordLearningCorrection({ field: String(field), before: String(row[field] ?? ""), after: value, sourceName: row.sourceName });
+      }
+      return current.map((item) => item.id === id ? { ...item, [field]: value } : item);
+    });
   }
 
   async function exportCsv() {

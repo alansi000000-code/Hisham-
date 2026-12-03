@@ -61,10 +61,36 @@ export type ParsedNotification = {
   reviewState: ReviewState;
 };
 
-type SettingsProfile = { rules?: Array<{ id: string; enabled: boolean; value: string }> };
+type SettingsProfile = {
+  rules?: Array<{ id: string; enabled: boolean; value: string }>;
+  fixedFields?: Array<{ key: string; enabled: boolean }>;
+  variableSelectors?: Array<{ targetField: string; selector: string; enabled: boolean }>;
+  learning?: { requireReviewForUnknown?: boolean; enabled?: boolean; corrections?: Array<{ field: string; before: string; after: string }> };
+};
 const DEFAULT_SETTINGS: SettingsProfile = { rules: [] };
 function ruleEnabled(settings: SettingsProfile | undefined, id: string) {
   return settings?.rules?.find((rule) => rule.id === id)?.enabled ?? true;
+}
+
+function fixedFieldEnabled(settings: SettingsProfile | undefined, key: string) {
+  return settings?.fixedFields?.find((field) => field.key === key)?.enabled ?? true;
+}
+
+function configuredSelector(text: string, settings: SettingsProfile | undefined, targetField: string, fallback: string) {
+  const selector = settings?.variableSelectors?.find((item) => item.targetField === targetField && item.enabled)?.selector;
+  if (!selector) return fallback;
+  try {
+    const value = labelNameAndNumber(text, selector.split("|").filter(Boolean));
+    return value || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function learnedValue(text: string, settings: SettingsProfile | undefined, field: string, fallback: string) {
+  if (settings?.learning?.enabled === false) return fallback;
+  const correction = [...(settings?.learning?.corrections ?? [])].reverse().find((item) => item.field === field && item.before.length >= 2 && text.includes(item.before));
+  return correction?.after || fallback;
 }
 
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
@@ -297,9 +323,9 @@ export function parseNotification(rawText: string, sourceName: string, id: strin
   const walletOperation = isWallet ? labelBlockValue(text, ["العملية", "نوع العملية", "operation"], ["تاريخ", "المستفيد", "المودع", "البيان", "المبلغ"]) || operationType : "";
   const walletDate = isWallet ? labelValue(text, ["تاريخ\\s*العملية", "التاريخ", "date"]) || date : "";
   const walletTime = isWallet ? firstMatch(text, [/(?:وقت\s*العملية|الوقت|time)\s*[:：]?\s*([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\\s*(?:AM|PM|ص|م)?)/i]) || time : "";
-  const walletBeneficiary = isWallet ? labelNameAndNumber(text, ["المستفيد", "اسم\\s*المستفيد", "beneficiary"]) : "";
-  const walletDepositor = isWallet ? labelNameAndNumber(text, ["المودع", "اسم\\s*المودع", "depositor"]) : "";
-  const walletStatement = isWallet ? labelBlockValue(text, ["البيان", "الوصف", "description"], ["رقم", "العملية", "تاريخ", "المستفيد", "المودع"]) : "";
+  const walletBeneficiary = isWallet ? configuredSelector(text, settings, "walletBeneficiary", labelNameAndNumber(text, ["المستفيد", "اسم\\s*المستفيد", "beneficiary"])) : "";
+  const walletDepositor = isWallet ? configuredSelector(text, settings, "walletDepositor", labelNameAndNumber(text, ["المودع", "اسم\\s*المودع", "depositor"])) : "";
+  const walletStatement = isWallet ? configuredSelector(text, settings, "statement", labelBlockValue(text, ["البيان", "الوصف", "description"], ["رقم", "العملية", "تاريخ", "المستفيد", "المودع"])) : "";
   const qasimiBody = isQasimi ? labelBlockValue(text, ["البيان", "الوصف", "description"], ["الموظف", "التوقيع", "المجموع"]) : "";
   const qasimiPerson = isQasimi ? labelNameAndNumber(text, ["السيد", "اسم العميل", "العميل"]) : "";
   const qasimiAccountCurrency = isQasimi ? firstMatch(text, [/(?:عملة\s*الحساب|العملة)\s*[:：]?\s*([^\n]+)/i, /([\u0600-\u06ff]+)\s*$/im]) || currency : "";
@@ -320,22 +346,22 @@ export function parseNotification(rawText: string, sourceName: string, id: strin
   if (!hasReference) issues.push("مراجعة يدوية");
   if (!hasAmount) issues.push("[خطأ في القراءة]");
   const requiresReference = ruleEnabled(settings, "review-state");
-  const reviewState: ReviewState = !hasAmount ? "خطأ في القراءة" : requiresReference && !hasReference ? "مراجعة يدوية" : "جاهز";
+  const reviewState: ReviewState = !hasAmount ? "خطأ في القراءة" : (settings.learning?.requireReviewForUnknown !== false && documentType === "غير محدد") ? "مراجعة يدوية" : requiresReference && !hasReference ? "مراجعة يدوية" : "جاهز";
   const statement = `${kind === "إيداع محفظة" ? "إيداع محفظة إلكترونية" : "حوالة/إشعار صرافة"}${issues.length ? ` — ${issues.join("، ")}` : " — مستخرج من صورة إشعار"}`;
 
   return {
     id,
     sourceName,
-    documentType,
-    institution: institution || "غير واضح",
-    branch: branch || "غير واضح",
+    documentType: fixedFieldEnabled(settings, "documentType") ? documentType : "غير محدد",
+    institution: fixedFieldEnabled(settings, "institution") ? learnedValue(text, settings, "institution", institution || "غير واضح") : "",
+    branch: fixedFieldEnabled(settings, "branch") ? branch || "غير واضح" : "",
     operationType,
-    reference: hasReference ? reference : "مراجعة يدوية",
+    reference: fixedFieldEnabled(settings, "reference") ? learnedValue(text, settings, "reference", hasReference ? reference : "مراجعة يدوية") : "",
     transactionNumber: transactionNumber || "غير واضح",
     accountNumber: accountNumber || "غير واضح",
     kind,
-    amount,
-    currency,
+    amount: fixedFieldEnabled(settings, "amount") ? learnedValue(text, settings, "amount", amount) : "",
+    currency: fixedFieldEnabled(settings, "currency") ? learnedValue(text, settings, "currency", currency) : "",
     commission,
     amountBeforeCommission: beforeCommissionMatch ? normalizeMoney(beforeCommissionMatch) : amount,
     amountAfterCommission: afterCommissionMatch ? normalizeMoney(afterCommissionMatch) : amount,
@@ -345,7 +371,7 @@ export function parseNotification(rawText: string, sourceName: string, id: strin
     transferNumber: transferNumber || "غير واضح",
     transferRecipientName: transferRecipientName || "غير محدد",
     transferSenderName: transferSenderName || "غير محدد",
-    date: date || "غير واضح",
+    date: fixedFieldEnabled(settings, "date") ? learnedValue(text, settings, "date", date || "غير واضح") : "",
     time: time || "غير واضح",
     printDate: printDate || "غير واضح",
     printTime: printTime || "غير واضح",

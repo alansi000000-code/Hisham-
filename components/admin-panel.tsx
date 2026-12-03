@@ -1,217 +1,91 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CSV_COLUMN_LABELS } from "@/lib/notification-parser";
 import type { CsvColumnKey } from "@/lib/notification-parser";
-import {
-  createAdminAccount,
-  DEFAULT_CSV_COLUMNS,
-  DEFAULT_RULES,
-  hasAdminAccount,
-  loadAdminSettings,
-  saveAdminSettings,
-  verifyAdminCredentials,
-} from "@/lib/admin-settings";
-import type { RuleConfig, SettingsProfile } from "@/lib/admin-settings";
+import { createAdminAccount, DEFAULT_CSV_COLUMNS, DEFAULT_FIXED_FIELDS, DEFAULT_RULES, DEFAULT_VARIABLE_SELECTORS, hasAdminAccount, loadAdminSettings, saveAdminSettings, verifyAdminCredentials } from "@/lib/admin-settings";
+import type { FixedFieldConfig, RuleConfig, SettingsProfile, VariableSelectorConfig } from "@/lib/admin-settings";
 
-const M3 = {
-  primary: "#006a60",
-  onPrimary: "#ffffff",
-  primaryContainer: "#74f8e5",
-  onPrimaryContainer: "#00201c",
-  surface: "#f9f9f7",
-  surfaceContainer: "#edeeec",
-  surfaceContainerHigh: "#e7e8e6",
-  outline: "#707975",
-  onSurface: "#191c1b",
-  onSurfaceVariant: "#404946",
-  error: "#ba1a1a",
-};
-
+const M3 = { primary: "#006a60", onPrimary: "#ffffff", primaryContainer: "#74f8e5", onPrimaryContainer: "#00201c", surface: "#f9f9f7", surfaceContainer: "#edeeec", surfaceContainerHigh: "#e7e8e6", outline: "#707975", onSurface: "#191c1b", onSurfaceVariant: "#404946", error: "#ba1a1a" };
 const allColumns = Object.keys(CSV_COLUMN_LABELS) as CsvColumnKey[];
+type PanelTab = "rules" | "learning" | "fields" | "columns";
+type Props = { visible: boolean; onClose: () => void; onSettingsChanged: (settings: SettingsProfile) => void };
 
-type Props = {
-  visible: boolean;
-  onClose: () => void;
-  onSettingsChanged: (settings: SettingsProfile) => void;
-};
+function Toggle({ enabled, onPress }: { enabled: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="switch" accessibilityState={{ checked: enabled }} onPress={onPress} style={[styles.switch, enabled && styles.switchOn]}><View style={[styles.switchThumb, enabled && styles.switchThumbOn]} /></Pressable>;
+}
 
 export function AdminPanel({ visible, onClose, onSettingsChanged }: Props) {
+  const insets = useSafeAreaInsets();
   const [hasAccount, setHasAccount] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [setup, setSetup] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [settings, setSettings] = useState<SettingsProfile>({ rules: DEFAULT_RULES, csvColumns: DEFAULT_CSV_COLUMNS });
+  const [settings, setSettings] = useState<SettingsProfile>({ rules: DEFAULT_RULES, csvColumns: DEFAULT_CSV_COLUMNS, fixedFields: DEFAULT_FIXED_FIELDS, variableSelectors: DEFAULT_VARIABLE_SELECTORS, learning: { enabled: true, learnFromCorrections: true, requireReviewForUnknown: true, minSamples: 3, corrections: [] } });
   const [message, setMessage] = useState("");
-  const [tab, setTab] = useState<"rules" | "columns">("rules");
+  const [tab, setTab] = useState<PanelTab>("rules");
 
   useEffect(() => {
     if (!visible) return;
-    Promise.all([hasAdminAccount(), loadAdminSettings()]).then(([account, saved]) => {
-      setHasAccount(account);
-      setSettings(saved);
-      setSetup(!account);
-      setAuthenticated(false);
-      setMessage("");
-      setPassword("");
-      setConfirmation("");
-    });
+    Promise.all([hasAdminAccount(), loadAdminSettings()]).then(([account, saved]) => { setHasAccount(account); setSettings(saved); setSetup(!account); setAuthenticated(false); setMessage(""); setPassword(""); setConfirmation(""); });
   }, [visible]);
 
   const selectedColumns = useMemo(() => new Set(settings.csvColumns), [settings.csvColumns]);
-
+  function commit(next: SettingsProfile, success?: string) { setSettings(next); onSettingsChanged(next); void saveAdminSettings(next); if (success) setMessage(success); }
   async function submitCredentials() {
     try {
       setMessage("");
-      if (setup) {
-        if (password !== confirmation) throw new Error("كلمتا المرور غير متطابقتين");
-        await createAdminAccount(username, password);
-        setHasAccount(true);
-        setAuthenticated(true);
-        setSetup(false);
-        setMessage("تم إنشاء حساب المالك على هذا الجهاز");
-        return;
-      }
-      const valid = await verifyAdminCredentials(username, password);
-      if (!valid) throw new Error("اسم المستخدم أو كلمة المرور غير صحيحة");
-      setAuthenticated(true);
-      setMessage("تم فتح إعدادات المالك");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر تسجيل الدخول");
-    }
+      if (setup) { if (password !== confirmation) throw new Error("كلمتا المرور غير متطابقتين"); await createAdminAccount(username, password); setHasAccount(true); setAuthenticated(true); setSetup(false); setMessage("تم إنشاء حساب المالك وفتح مساحة القواعد"); return; }
+      if (!await verifyAdminCredentials(username, password)) throw new Error("اسم المستخدم أو كلمة المرور غير صحيحة");
+      setAuthenticated(true); setMessage("تم فتح مساحة القواعد بأمان");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر تسجيل الدخول"); }
   }
-
-  function updateRules(rules: RuleConfig[]) {
-    const next = { ...settings, rules };
-    setSettings(next);
-    onSettingsChanged(next);
-    void saveAdminSettings(next);
-  }
-
-  function toggleRule(id: string) {
-    updateRules(settings.rules.map((rule) => rule.id === id ? { ...rule, enabled: !rule.enabled } : rule));
-  }
-
-  function updateRuleValue(id: string, value: string) {
-    updateRules(settings.rules.map((rule) => rule.id === id ? { ...rule, value } : rule));
-  }
-
+  function updateRules(rules: RuleConfig[]) { commit({ ...settings, rules }); }
+  function updateRule(id: string, patch: Partial<RuleConfig>) { updateRules(settings.rules.map((rule) => rule.id === id ? { ...rule, ...patch } : rule)); }
+  function updateFixed(key: string, patch: Partial<FixedFieldConfig>) { commit({ ...settings, fixedFields: settings.fixedFields.map((field) => field.key === key ? { ...field, ...patch } : field) }); }
+  function updateSelector(id: string, patch: Partial<VariableSelectorConfig>) { commit({ ...settings, variableSelectors: settings.variableSelectors.map((item) => item.id === id ? { ...item, ...patch } : item) }); }
   function toggleColumn(column: CsvColumnKey) {
-    const nextColumns = selectedColumns.has(column)
-      ? settings.csvColumns.filter((item) => item !== column)
-      : [...settings.csvColumns, column];
-    if (!nextColumns.length) {
-      setMessage("يجب اختيار عمود واحد على الأقل");
-      return;
-    }
-    const next = { ...settings, csvColumns: nextColumns };
-    setSettings(next);
-    onSettingsChanged(next);
-    void saveAdminSettings(next);
+    const nextColumns = selectedColumns.has(column) ? settings.csvColumns.filter((item) => item !== column) : [...settings.csvColumns, column];
+    if (!nextColumns.length) { setMessage("يجب اختيار عمود واحد على الأقل"); return; }
+    commit({ ...settings, csvColumns: nextColumns });
   }
+  function resetSettings() { commit({ rules: DEFAULT_RULES, csvColumns: DEFAULT_CSV_COLUMNS, fixedFields: DEFAULT_FIXED_FIELDS, variableSelectors: DEFAULT_VARIABLE_SELECTORS, learning: { enabled: true, learnFromCorrections: true, requireReviewForUnknown: true, minSamples: 3, corrections: [] } }, "تمت استعادة إعدادات القواعد والتعلم والقوالب"); }
+  function clearCorrections() { commit({ ...settings, learning: { ...settings.learning, corrections: [] } }, "تم مسح سجل التصحيحات المحلي"); }
 
-  function resetSettings() {
-    const next = { rules: DEFAULT_RULES, csvColumns: DEFAULT_CSV_COLUMNS };
-    setSettings(next);
-    onSettingsChanged(next);
-    void saveAdminSettings(next);
-    setMessage("تمت استعادة الإعدادات الافتراضية");
-  }
-
-  return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.screen}>
-        <View style={styles.appBar}>
-          <Pressable onPress={onClose} style={styles.iconButton}><Text style={styles.iconText}>×</Text></Pressable>
-          <View style={styles.appBarCopy}><Text style={styles.overline}>مساحة محمية</Text><Text style={styles.title}>إعدادات المالك</Text></View>
-          <View style={styles.lockBadge}><Text style={styles.lockText}>⌁</Text></View>
-        </View>
-
-        {!authenticated ? (
-          <ScrollView contentContainerStyle={styles.authContent} keyboardShouldPersistTaps="handled">
-            <View style={styles.authHero}><Text style={styles.authIcon}>⌁</Text><Text style={styles.authTitle}>{setup ? "أنشئ حساب المالك" : "دخول المالك"}</Text><Text style={styles.authHint}>{setup ? "الحساب الأول يفتح التخصيص على هذا الجهاز فقط." : "هذه المنطقة لا تظهر للمستخدم العادي."}</Text></View>
-            <Text style={styles.label}>اسم المستخدم</Text>
-            <TextInput value={username} onChangeText={setUsername} autoCapitalize="none" placeholder="مثال: المدير" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" />
-            <Text style={styles.label}>كلمة المرور</Text>
-            <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="6 أحرف على الأقل" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" />
-            {setup && <><Text style={styles.label}>تأكيد كلمة المرور</Text><TextInput value={confirmation} onChangeText={setConfirmation} secureTextEntry placeholder="أعد كتابة كلمة المرور" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" /></>}
-            {!!message && <Text style={styles.message}>{message}</Text>}
-            <Pressable onPress={submitCredentials} style={({ pressed }) => [styles.filledButton, pressed && styles.pressed]}><Text style={styles.filledButtonText}>{setup ? "إنشاء وفتح الإعدادات" : "دخول آمن"}</Text></Pressable>
-            {hasAccount && !setup && <Pressable onPress={() => setSetup(true)}><Text style={styles.secondaryAction}>إعادة تهيئة حساب المالك غير متاحة من هنا</Text></Pressable>}
-          </ScrollView>
-        ) : (
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <View style={styles.headerCard}><Text style={styles.headerCardTitle}>تحكم يدوي في منطق العمل</Text><Text style={styles.headerCardHint}>التغييرات تحفظ محليًا وتطبق على المعالجة والتصدير التالي.</Text></View>
-            <View style={styles.segmented}>
-              <Pressable onPress={() => setTab("rules")} style={[styles.segment, tab === "rules" && styles.segmentActive]}><Text style={[styles.segmentText, tab === "rules" && styles.segmentTextActive]}>أنماط العمل (٩)</Text></Pressable>
-              <Pressable onPress={() => setTab("columns")} style={[styles.segment, tab === "columns" && styles.segmentActive]}><Text style={[styles.segmentText, tab === "columns" && styles.segmentTextActive]}>أعمدة CSV</Text></Pressable>
-            </View>
-            {tab === "rules" ? <View style={styles.stack}>{settings.rules.map((rule) => <View key={rule.id} style={styles.ruleCard}>
-              <View style={styles.ruleTop}><Pressable onPress={() => toggleRule(rule.id)} style={[styles.switch, rule.enabled && styles.switchOn]}><View style={[styles.switchThumb, rule.enabled && styles.switchThumbOn]} /></Pressable><View style={styles.ruleCopy}><Text style={styles.ruleTitle}>{rule.title}</Text><Text style={styles.ruleHint}>{rule.description}</Text></View><Text style={styles.ruleNumber}>{String(settings.rules.indexOf(rule) + 1).padStart(2, "0")}</Text></View>
-              <TextInput value={rule.value} onChangeText={(value) => updateRuleValue(rule.id, value)} editable={rule.enabled} placeholder="قيمة النمط" placeholderTextColor={M3.outline} style={[styles.ruleInput, !rule.enabled && styles.disabled]} textAlign="right" />
-            </View>)}</View> : <View style={styles.stack}><Text style={styles.selectionHint}>حدد الأعمدة التي سيصدرها التطبيق وبنفس ترتيب الاختيار.</Text>{allColumns.map((column) => <Pressable key={column} onPress={() => toggleColumn(column)} style={styles.columnRow}><View style={[styles.checkbox, selectedColumns.has(column) && styles.checkboxOn]}><Text style={styles.checkmark}>{selectedColumns.has(column) ? "✓" : ""}</Text></View><Text style={styles.columnText}>{CSV_COLUMN_LABELS[column]}</Text></Pressable>)}</View>}
-            {!!message && <Text style={styles.message}>{message}</Text>}
-            <Pressable onPress={resetSettings} style={styles.outlineButton}><Text style={styles.outlineButtonText}>استعادة الإعدادات الافتراضية</Text></Pressable>
-            <Text style={styles.securityNote}>الحساب محلي على الجهاز. لا تظهر لوحة المالك أو إعدادات الأعمدة في واجهة المستخدم العادي.</Text>
-          </ScrollView>
-        )}
+  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <View style={styles.screen}>
+      <View style={[styles.appBar, { paddingTop: Math.max(insets.top, 18) }]}>
+        <Pressable onPress={onClose} style={styles.iconButton} accessibilityLabel="إغلاق"><MaterialCommunityIcons name="close" size={23} color={M3.onSurface} /></Pressable>
+        <View style={styles.appBarCopy}><Text style={styles.overline}>مساحة محمية · محلية</Text><Text style={styles.title}>قواعد HishFlow</Text></View>
+        <View style={styles.lockBadge}><MaterialCommunityIcons name="shield-lock-outline" size={25} color={M3.onPrimaryContainer} /></View>
       </View>
-    </Modal>
-  );
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}>
+        {!authenticated ? <ScrollView contentContainerStyle={[styles.authContent, { paddingBottom: 36 + insets.bottom }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <View style={styles.authHero}><View style={styles.authIcon}><MaterialCommunityIcons name={setup ? "account-plus-outline" : "login-variant"} size={38} color={M3.onPrimaryContainer} /></View><Text style={styles.authTitle}>{setup ? "إنشاء حساب المالك" : "الدخول إلى القواعد"}</Text><Text style={styles.authHint}>{setup ? "أنشئ حسابًا محليًا لحماية القواعد والتخصيصات على هذا الجهاز." : "افتح القواعد والتعلم وقوالب الخانات بصلاحية المالك."}</Text></View>
+          <Text style={styles.label}>اسم المستخدم</Text><TextInput value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} placeholder="مثال: المدير" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" returnKeyType="next" />
+          <Text style={styles.label}>كلمة المرور</Text><TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="6 أحرف على الأقل" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" returnKeyType={setup ? "next" : "done"} />
+          {setup && <><Text style={styles.label}>تأكيد كلمة المرور</Text><TextInput value={confirmation} onChangeText={setConfirmation} secureTextEntry placeholder="أعد كتابة كلمة المرور" placeholderTextColor={M3.outline} style={styles.input} textAlign="right" returnKeyType="done" /></>}
+          {!!message && <Text style={styles.message}>{message}</Text>}
+          <Pressable onPress={submitCredentials} style={({ pressed }) => [styles.filledButton, pressed && styles.pressed]}><MaterialCommunityIcons name={setup ? "account-check-outline" : "lock-open-outline"} size={20} color={M3.onPrimary} /><Text style={styles.filledButtonText}>{setup ? "إنشاء الحساب وفتح القواعد" : "دخول آمن"}</Text></Pressable>
+          {hasAccount && !setup && <Pressable onPress={() => setSetup(true)}><Text style={styles.secondaryAction}>إعادة تهيئة حساب المالك غير متاحة من هنا</Text></Pressable>}
+        </ScrollView> : <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 42 + insets.bottom }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <View style={styles.headerCard}><View style={styles.headerIcon}><MaterialCommunityIcons name="tune-variant" size={24} color={M3.onPrimaryContainer} /></View><View style={styles.headerCopy}><Text style={styles.headerCardTitle}>تحكم فعلي في الاستخراج</Text><Text style={styles.headerCardHint}>تُحفظ التغييرات محليًا وتطبق على المعالجة والتصدير التالي.</Text></View></View>
+          <View style={styles.segmented}>{([["rules", "قواعد المعالجة", "tune-vertical"], ["learning", "التعلم", "brain"], ["fields", "الخانات", "form-textbox"], ["columns", "التصدير", "file-export-outline"]] as const).map(([key, label, icon]) => <Pressable key={key} onPress={() => setTab(key)} style={[styles.segment, tab === key && styles.segmentActive]}><MaterialCommunityIcons name={icon} size={18} color={tab === key ? M3.primary : M3.onSurfaceVariant} /><Text style={[styles.segmentText, tab === key && styles.segmentTextActive]}>{label}</Text></Pressable>)}</View>
+          {tab === "rules" && <View style={styles.stack}>{settings.rules.map((rule, index) => <View key={rule.id} style={styles.ruleCard}><View style={styles.ruleTop}><Toggle enabled={rule.enabled} onPress={() => updateRule(rule.id, { enabled: !rule.enabled })} /><View style={styles.ruleCopy}><Text style={styles.ruleTitle}>{rule.title}</Text><Text style={styles.ruleHint}>{rule.description}</Text></View><Text style={styles.ruleNumber}>{String(index + 1).padStart(2, "0")}</Text></View><TextInput value={rule.value} onChangeText={(value) => updateRule(rule.id, { value })} editable={rule.enabled} placeholder="قيمة القاعدة" placeholderTextColor={M3.outline} style={[styles.ruleInput, !rule.enabled && styles.disabled]} textAlign="right" /></View>)}</View>}
+          {tab === "learning" && <View style={styles.stack}><View style={styles.infoCard}><MaterialCommunityIcons name="brain" size={25} color={M3.primary} /><View style={styles.infoCopy}><Text style={styles.infoTitle}>تعلم محلي قابل للمراجعة</Text><Text style={styles.infoText}>يسجل تصحيحاتك على الجهاز فقط، ولا يعتمد القاعدة الجديدة قبل تكرار النمط بالحد الأدنى المحدد.</Text></View></View><SettingRow icon="brain" title="تفعيل التعلم المحلي" hint="السماح بتجميع التصحيحات وتحسين الاقتراحات" enabled={settings.learning.enabled} onPress={() => commit({ ...settings, learning: { ...settings.learning, enabled: !settings.learning.enabled } })} /><SettingRow icon="content-save-edit-outline" title="التعلم من تصحيحات الحقول" hint="حفظ القيمة السابقة والجديدة واسم المستند" enabled={settings.learning.learnFromCorrections} onPress={() => commit({ ...settings, learning: { ...settings.learning, learnFromCorrections: !settings.learning.learnFromCorrections } })} /><SettingRow icon="alert-circle-outline" title="مراجعة المستند غير المعروف" hint="منع اعتماده تلقائيًا عند عدم كفاية الإشارات" enabled={settings.learning.requireReviewForUnknown} onPress={() => commit({ ...settings, learning: { ...settings.learning, requireReviewForUnknown: !settings.learning.requireReviewForUnknown } })} /><Text style={styles.label}>الحد الأدنى لتكرار النمط قبل اقتراحه</Text><TextInput value={String(settings.learning.minSamples)} onChangeText={(value) => { const minSamples = Math.max(1, Number(value.replace(/[^0-9]/g, "")) || 1); commit({ ...settings, learning: { ...settings.learning, minSamples } }); }} keyboardType="numeric" style={styles.input} textAlign="right" /><View style={styles.historyCard}><Text style={styles.historyTitle}>سجل التصحيحات المحلي</Text><Text style={styles.historyText}>{settings.learning.corrections.length} تصحيحًا محفوظًا · لا يتم رفعه خارج الجهاز</Text><Pressable onPress={clearCorrections} style={styles.smallOutline}><Text style={styles.smallOutlineText}>مسح السجل</Text></Pressable></View></View>}
+          {tab === "fields" && <View style={styles.stack}><View style={styles.infoCard}><MaterialCommunityIcons name="form-select" size={25} color={M3.primary} /><View style={styles.infoCopy}><Text style={styles.infoTitle}>قوالب الخانات ومحددات النص</Text><Text style={styles.infoText}>فعّل الخانات الثابتة وحدد الكلمات التي يبحث عنها المحلل للخانات المتغيرة.</Text></View></View><Text style={styles.subheading}>الخانات الثابتة</Text>{settings.fixedFields.map((field) => <View key={field.key} style={styles.ruleCard}><View style={styles.ruleTop}><Toggle enabled={field.enabled} onPress={() => updateFixed(field.key, { enabled: !field.enabled })} /><View style={styles.ruleCopy}><Text style={styles.ruleTitle}>{field.label}</Text><Text style={styles.ruleHint}>{field.description}</Text></View><MaterialCommunityIcons name="lock-outline" size={18} color={M3.primary} /></View></View>)}<Text style={styles.subheading}>محددات الخانات المتغيرة</Text>{settings.variableSelectors.map((selector) => <View key={selector.id} style={styles.ruleCard}><View style={styles.ruleTop}><Toggle enabled={selector.enabled} onPress={() => updateSelector(selector.id, { enabled: !selector.enabled })} /><View style={styles.ruleCopy}><Text style={styles.ruleTitle}>{selector.label}</Text><Text style={styles.ruleHint}>الخانة المستهدفة: {selector.targetField}</Text></View><MaterialCommunityIcons name="cursor-text" size={18} color={M3.primary} /></View><TextInput value={selector.selector} onChangeText={(value) => updateSelector(selector.id, { selector: value })} editable={selector.enabled} style={[styles.ruleInput, !selector.enabled && styles.disabled]} textAlign="right" /></View>)}</View>}
+          {tab === "columns" && <View style={styles.stack}><Text style={styles.selectionHint}>حدد الأعمدة التي سيصدرها التطبيق. يتم الحفاظ على ترتيب الاختيار.</Text>{allColumns.map((column) => <Pressable key={column} onPress={() => toggleColumn(column)} style={styles.columnRow}><View style={[styles.checkbox, selectedColumns.has(column) && styles.checkboxOn]}><Text style={styles.checkmark}>{selectedColumns.has(column) ? "✓" : ""}</Text></View><Text style={styles.columnText}>{CSV_COLUMN_LABELS[column]}</Text></Pressable>)}</View>}
+          {!!message && <Text style={styles.message}>{message}</Text>}<Pressable onPress={resetSettings} style={styles.outlineButton}><MaterialCommunityIcons name="restore" size={18} color={M3.primary} /><Text style={styles.outlineButtonText}>استعادة جميع الإعدادات الافتراضية</Text></Pressable><Text style={styles.securityNote}>الحساب والقواعد وسجل التعلم محلية على هذا الجهاز ولا تُرسل إلى خدمة خارجية.</Text>
+        </ScrollView>}
+      </KeyboardAvoidingView>
+    </View>
+  </Modal>;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: M3.surface },
-  appBar: { minHeight: 88, paddingHorizontal: 20, paddingTop: 40, paddingBottom: 12, flexDirection: "row-reverse", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: M3.surfaceContainerHigh },
-  appBarCopy: { flex: 1, alignItems: "flex-end" },
-  overline: { color: M3.onSurfaceVariant, fontSize: 11, fontWeight: "700" },
-  title: { color: M3.onSurface, fontSize: 23, fontWeight: "800", marginTop: 2 },
-  lockBadge: { width: 44, height: 44, borderRadius: 14, backgroundColor: M3.primaryContainer, alignItems: "center", justifyContent: "center" },
-  lockText: { color: M3.onPrimaryContainer, fontSize: 23 },
-  iconButton: { width: 42, height: 42, borderRadius: 21, backgroundColor: M3.surfaceContainer, alignItems: "center", justifyContent: "center" },
-  iconText: { color: M3.onSurface, fontSize: 28, lineHeight: 30 },
-  authContent: { padding: 24, gap: 10 },
-  authHero: { alignItems: "center", paddingVertical: 30, gap: 8 },
-  authIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: M3.primaryContainer, color: M3.onPrimaryContainer, fontSize: 36, textAlign: "center", textAlignVertical: "center", lineHeight: 70 },
-  authTitle: { color: M3.onSurface, fontSize: 26, fontWeight: "800", marginTop: 8 },
-  authHint: { color: M3.onSurfaceVariant, fontSize: 13, textAlign: "center", lineHeight: 20 },
-  label: { color: M3.onSurfaceVariant, fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 8 },
-  input: { minHeight: 54, borderRadius: 14, backgroundColor: M3.surfaceContainer, borderWidth: 1, borderColor: M3.outline, paddingHorizontal: 15, color: M3.onSurface, fontSize: 15 },
-  filledButton: { minHeight: 54, borderRadius: 18, backgroundColor: M3.primary, alignItems: "center", justifyContent: "center", marginTop: 12 },
-  filledButtonText: { color: M3.onPrimary, fontSize: 15, fontWeight: "800" },
-  secondaryAction: { color: M3.primary, textAlign: "center", fontSize: 12, marginTop: 14 },
-  message: { color: M3.error, textAlign: "right", fontSize: 12, lineHeight: 18, marginTop: 6 },
-  content: { padding: 20, gap: 14 },
-  headerCard: { borderRadius: 24, backgroundColor: M3.primaryContainer, padding: 18, gap: 6 },
-  headerCardTitle: { color: M3.onPrimaryContainer, fontSize: 17, fontWeight: "800", textAlign: "right" },
-  headerCardHint: { color: M3.onPrimaryContainer, fontSize: 12, lineHeight: 18, textAlign: "right" },
-  segmented: { flexDirection: "row-reverse", backgroundColor: M3.surfaceContainer, borderRadius: 18, padding: 4, gap: 4 },
-  segment: { flex: 1, minHeight: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  segmentActive: { backgroundColor: M3.surface, elevation: 1 },
-  segmentText: { color: M3.onSurfaceVariant, fontSize: 12, fontWeight: "700" },
-  segmentTextActive: { color: M3.primary, fontWeight: "900" },
-  stack: { gap: 10 },
-  ruleCard: { borderRadius: 20, backgroundColor: M3.surfaceContainer, padding: 14, gap: 10 },
-  ruleTop: { flexDirection: "row-reverse", alignItems: "center", gap: 10 },
-  ruleCopy: { flex: 1, alignItems: "flex-end" },
-  ruleTitle: { color: M3.onSurface, fontSize: 14, fontWeight: "800", textAlign: "right" },
-  ruleHint: { color: M3.onSurfaceVariant, fontSize: 11, lineHeight: 17, textAlign: "right", marginTop: 2 },
-  ruleNumber: { color: M3.primary, fontSize: 12, fontWeight: "900" },
-  ruleInput: { minHeight: 42, borderRadius: 12, backgroundColor: M3.surface, borderWidth: 1, borderColor: M3.outline, paddingHorizontal: 12, color: M3.onSurface, fontSize: 12 },
-  switch: { width: 52, height: 32, borderRadius: 18, backgroundColor: M3.outline, padding: 4, justifyContent: "center" },
-  switchOn: { backgroundColor: M3.primary },
-  switchThumb: { width: 24, height: 24, borderRadius: 12, backgroundColor: M3.surface, alignSelf: "flex-start" },
-  switchThumbOn: { alignSelf: "flex-end", backgroundColor: M3.onPrimary },
-  selectionHint: { color: M3.onSurfaceVariant, fontSize: 12, textAlign: "right", lineHeight: 18 },
-  columnRow: { minHeight: 48, paddingHorizontal: 12, borderRadius: 15, backgroundColor: M3.surfaceContainer, flexDirection: "row-reverse", alignItems: "center", gap: 10 },
-  columnText: { flex: 1, color: M3.onSurface, fontSize: 12, textAlign: "right" },
-  checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: M3.outline, alignItems: "center", justifyContent: "center" },
-  checkboxOn: { backgroundColor: M3.primary, borderColor: M3.primary },
-  checkmark: { color: M3.onPrimary, fontSize: 16, fontWeight: "900" },
-  outlineButton: { minHeight: 48, borderRadius: 18, borderWidth: 1, borderColor: M3.primary, alignItems: "center", justifyContent: "center" },
-  outlineButtonText: { color: M3.primary, fontSize: 13, fontWeight: "800" },
-  securityNote: { color: M3.onSurfaceVariant, fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 4 },
-  disabled: { opacity: 0.5 },
-  pressed: { opacity: 0.8 },
+function SettingRow({ icon, title, hint, enabled, onPress }: { icon: React.ComponentProps<typeof MaterialCommunityIcons>["name"]; title: string; hint: string; enabled: boolean; onPress: () => void }) { return <View style={styles.settingRow}><Toggle enabled={enabled} onPress={onPress} /><View style={styles.ruleCopy}><Text style={styles.ruleTitle}>{title}</Text><Text style={styles.ruleHint}>{hint}</Text></View><MaterialCommunityIcons name={icon} size={22} color={M3.primary} /></View>; }
+
+const styles = StyleSheet.create({ flex: { flex: 1 }, screen: { flex: 1, backgroundColor: M3.surface }, appBar: { minHeight: 88, paddingHorizontal: 20, paddingBottom: 12, flexDirection: "row-reverse", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: M3.surfaceContainerHigh }, appBarCopy: { flex: 1, alignItems: "flex-end" }, overline: { color: M3.onSurfaceVariant, fontSize: 11, fontWeight: "700" }, title: { color: M3.onSurface, fontSize: 23, fontWeight: "800", marginTop: 2 }, lockBadge: { width: 44, height: 44, borderRadius: 14, backgroundColor: M3.primaryContainer, alignItems: "center", justifyContent: "center" }, iconButton: { width: 42, height: 42, borderRadius: 21, backgroundColor: M3.surfaceContainer, alignItems: "center", justifyContent: "center" }, authContent: { padding: 24, gap: 10 }, authHero: { alignItems: "center", paddingVertical: 26, gap: 8 }, authIcon: { width: 78, height: 78, borderRadius: 26, backgroundColor: M3.primaryContainer, alignItems: "center", justifyContent: "center" }, authTitle: { color: M3.onSurface, fontSize: 25, fontWeight: "800", marginTop: 8, textAlign: "center" }, authHint: { color: M3.onSurfaceVariant, fontSize: 13, textAlign: "center", lineHeight: 20 }, label: { color: M3.onSurfaceVariant, fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 8 }, input: { minHeight: 54, borderRadius: 14, backgroundColor: M3.surfaceContainer, borderWidth: 1, borderColor: M3.outline, paddingHorizontal: 15, color: M3.onSurface, fontSize: 15 }, filledButton: { minHeight: 54, borderRadius: 18, backgroundColor: M3.primary, alignItems: "center", justifyContent: "center", marginTop: 12, flexDirection: "row", gap: 8 }, filledButtonText: { color: M3.onPrimary, fontSize: 15, fontWeight: "800" }, secondaryAction: { color: M3.primary, textAlign: "center", fontSize: 12, marginTop: 14 }, message: { color: M3.error, textAlign: "right", fontSize: 12, lineHeight: 18, marginTop: 6 }, content: { padding: 20, gap: 14 }, headerCard: { borderRadius: 22, backgroundColor: M3.primaryContainer, padding: 16, gap: 10, flexDirection: "row-reverse", alignItems: "center" }, headerIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: "#b9f8ed", alignItems: "center", justifyContent: "center" }, headerCopy: { flex: 1, alignItems: "flex-end" }, headerCardTitle: { color: M3.onPrimaryContainer, fontSize: 17, fontWeight: "800", textAlign: "right" }, headerCardHint: { color: M3.onPrimaryContainer, fontSize: 12, lineHeight: 18, textAlign: "right", marginTop: 3 }, segmented: { flexDirection: "row-reverse", backgroundColor: M3.surfaceContainer, borderRadius: 18, padding: 4, gap: 3 }, segment: { flex: 1, minHeight: 53, borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 3 }, segmentActive: { backgroundColor: M3.surface, elevation: 1 }, segmentText: { color: M3.onSurfaceVariant, fontSize: 10, fontWeight: "700" }, segmentTextActive: { color: M3.primary, fontWeight: "900" }, stack: { gap: 10 }, ruleCard: { borderRadius: 20, backgroundColor: M3.surfaceContainer, padding: 14, gap: 10 }, ruleTop: { flexDirection: "row-reverse", alignItems: "center", gap: 10 }, ruleCopy: { flex: 1, alignItems: "flex-end" }, ruleTitle: { color: M3.onSurface, fontSize: 14, fontWeight: "800", textAlign: "right" }, ruleHint: { color: M3.onSurfaceVariant, fontSize: 11, lineHeight: 17, textAlign: "right", marginTop: 2 }, ruleNumber: { color: M3.primary, fontSize: 12, fontWeight: "900" }, ruleInput: { minHeight: 42, borderRadius: 12, backgroundColor: M3.surface, borderWidth: 1, borderColor: M3.outline, paddingHorizontal: 12, color: M3.onSurface, fontSize: 12 }, switch: { width: 52, height: 32, borderRadius: 18, backgroundColor: M3.outline, padding: 4, justifyContent: "center" }, switchOn: { backgroundColor: M3.primary }, switchThumb: { width: 24, height: 24, borderRadius: 12, backgroundColor: M3.surface, alignSelf: "flex-start" }, switchThumbOn: { alignSelf: "flex-end", backgroundColor: M3.onPrimary }, infoCard: { borderRadius: 18, backgroundColor: "#e3f3ee", padding: 14, flexDirection: "row-reverse", gap: 10, alignItems: "flex-start" }, infoCopy: { flex: 1, alignItems: "flex-end" }, infoTitle: { color: M3.onPrimaryContainer, fontSize: 14, fontWeight: "800", textAlign: "right" }, infoText: { color: M3.onSurfaceVariant, fontSize: 11, lineHeight: 17, textAlign: "right", marginTop: 3 }, settingRow: { borderRadius: 18, backgroundColor: M3.surfaceContainer, padding: 14, flexDirection: "row-reverse", gap: 10, alignItems: "center" }, historyCard: { borderRadius: 18, backgroundColor: M3.surfaceContainer, padding: 14, gap: 7, alignItems: "flex-end" }, historyTitle: { color: M3.onSurface, fontSize: 14, fontWeight: "800" }, historyText: { color: M3.onSurfaceVariant, fontSize: 11, textAlign: "right" }, smallOutline: { borderWidth: 1, borderColor: M3.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 }, smallOutlineText: { color: M3.primary, fontSize: 11, fontWeight: "800" }, subheading: { color: M3.onSurface, fontSize: 15, fontWeight: "900", textAlign: "right", marginTop: 4 }, selectionHint: { color: M3.onSurfaceVariant, fontSize: 12, textAlign: "right", lineHeight: 18 }, columnRow: { minHeight: 48, paddingHorizontal: 12, borderRadius: 15, backgroundColor: M3.surfaceContainer, flexDirection: "row-reverse", alignItems: "center", gap: 10 }, columnText: { flex: 1, color: M3.onSurface, fontSize: 12, textAlign: "right" }, checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: M3.outline, alignItems: "center", justifyContent: "center" }, checkboxOn: { backgroundColor: M3.primary, borderColor: M3.primary }, checkmark: { color: M3.onPrimary, fontSize: 16, fontWeight: "900" }, outlineButton: { minHeight: 48, borderRadius: 18, borderWidth: 1, borderColor: M3.primary, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }, outlineButtonText: { color: M3.primary, fontSize: 13, fontWeight: "800" }, securityNote: { color: M3.onSurfaceVariant, fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 4 }, disabled: { opacity: 0.5 }, pressed: { opacity: 0.8 },
 });
