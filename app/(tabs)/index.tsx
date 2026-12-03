@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { AdminPanel } from "@/components/admin-panel";
 import {
@@ -88,6 +89,7 @@ function Field({
 }
 
 export default function HomeScreen() {
+  const insets = useSafeAreaInsets();
   const [assets, setAssets] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [rows, setRows] = useState<ParsedNotification[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -223,7 +225,7 @@ export default function HomeScreen() {
     <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#f7f4ec]" safeAreaClassName="bg-[#f7f4ec]">
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}>
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 108 + insets.bottom }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
@@ -244,17 +246,19 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.heroCard}>
-            <Image source={require("../../assets/images/hishflow-interface-mark.jpg")} style={styles.heroImage} resizeMode="contain" />
+            <View style={styles.heroBackdrop} pointerEvents="none">
+              <MaterialCommunityIcons name="file-document-edit-outline" size={118} color="#ccebe3" />
+            </View>
             <View style={styles.heroCopy}>
-              <Text style={styles.heroTitle}>تحضير بيانات مالية من صورة إشعار</Text>
-              <Text style={styles.heroSubtitle}>افحص الخانات وراجعها من على التطبيق قبل تفريغها وتصديرها.</Text>
+              <Text style={styles.heroTitle}>حوّل إشعاراتك إلى بيانات مالية مرتبة</Text>
+              <Text style={styles.heroSubtitle}>التقط المستند، راجع الحقول بثقة، ثم صدّر كشفك بسهولة.</Text>
             </View>
           </View>
 
           <View style={styles.sectionHeader}>
             <View>
-              <Text style={styles.sectionTitle}>ابدأ بالصور</Text>
-              <Text style={styles.sectionHint}>يدعم كافة صور مستندات التعاملات الإلكترونية</Text>
+              <Text style={styles.sectionTitle}>أضف المستندات</Text>
+              <Text style={styles.sectionHint}>يدعم صور المستندات المالية والإلكترونية بمختلف أنواعها</Text>
             </View>
             <View style={styles.stepBadge}><Text style={styles.stepBadgeText}>01</Text></View>
           </View>
@@ -264,10 +268,10 @@ export default function HomeScreen() {
             disabled={processing}
             style={({ pressed }) => [styles.dropZone, pressed && styles.pressed, processing && styles.disabled]}
           >
-            <View style={styles.uploadIcon}><Text style={styles.uploadIconText}>＋</Text></View>
+            <View style={styles.uploadIcon}><MaterialCommunityIcons name="image-multiple-outline" size={25} color={COLORS.teal} /></View>
             <View style={styles.dropCopy}>
-              <Text style={styles.dropTitle}>{assets.length ? `${assets.length} صور جاهزة للمعالجة` : "اختر صور الإشعارات"}</Text>
-              <Text style={styles.dropHint}>يمكن تحديد أكثر من صورة دفعة واحدة</Text>
+              <Text style={styles.dropTitle}>{assets.length ? `${assets.length} مستندات جاهزة للمعالجة` : "اختر صور المستندات"}</Text>
+              <Text style={styles.dropHint}>حدّد صورة واحدة أو عدة صور للبدء</Text>
             </View>
             <Text style={styles.chevron}>‹</Text>
           </Pressable>
@@ -279,7 +283,7 @@ export default function HomeScreen() {
               style={({ pressed }) => [styles.primaryButton, (!assets.length || processing) && styles.disabled, pressed && styles.pressed]}
             >
               {processing ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.buttonIcon}>↻</Text>}
-              <Text style={styles.primaryButtonText}>{processing ? "جاري المعالجة…" : "بدء المعالجة"}</Text>
+              <Text style={styles.primaryButtonText}>{processing ? "جارٍ تجهيز البيانات…" : "ابدأ المعالجة"}</Text>
             </Pressable>
           </View>
 
@@ -290,7 +294,7 @@ export default function HomeScreen() {
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{notice}</Text>
               <Text style={styles.statusMeta}>
-                {lastEngine || "ستظهر هنا حالة المعالجة والمحرك المستخدم"}
+                {lastEngine || "ستظهر حالة المعالجة هنا بعد اختيار المستندات"}
               </Text>
             </View>
           </View>
@@ -418,7 +422,7 @@ export default function HomeScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-      <View style={styles.bottomNav}>
+      <View style={[styles.bottomNav, { bottom: Math.max(insets.bottom, 8) }]}>
         {([
           ["workspace", "view-dashboard-outline", "مساحة العمل"],
           ["review", "clipboard-text-search-outline", "المراجعة"],
@@ -426,7 +430,7 @@ export default function HomeScreen() {
           ["settings", "tune-variant", "الإعدادات"],
         ] as const).map(([tab, icon, label]) => (
           <Pressable key={tab} onPress={() => { setActiveTab(tab); if (tab === "settings") setAdminPanelVisible(true); }} style={[styles.navItem, activeTab === tab && styles.navItemActive]} accessibilityRole="button" accessibilityLabel={label}>
-            <MaterialCommunityIcons name={icon} size={22} color={activeTab === tab ? COLORS.teal : COLORS.muted} />
+            <MaterialCommunityIcons name={icon} size={20} color={activeTab === tab ? COLORS.teal : COLORS.muted} />
             <Text style={[styles.navLabel, activeTab === tab && styles.navLabelActive]}>{label}</Text>
           </Pressable>
         ))}
@@ -449,11 +453,11 @@ const styles = StyleSheet.create({
   offlineBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 5, backgroundColor: COLORS.tealPale, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999 },
   offlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.teal },
   offlineText: { color: COLORS.tealDark, fontSize: 10, fontWeight: "800" },
-  heroCard: { backgroundColor: COLORS.tealDark, borderRadius: 24, padding: 20, flexDirection: "row-reverse", alignItems: "center", gap: 14, shadowColor: COLORS.tealDark, shadowOpacity: 0.14, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 3 },
-  heroImage: { width: 112, height: 66, borderRadius: 14, backgroundColor: "#fff" },
-  heroCopy: { flex: 1, alignItems: "flex-end" },
-  heroTitle: { color: "#fff", fontSize: 19, fontWeight: "800", textAlign: "right", lineHeight: 27 },
-  heroSubtitle: { color: "#cce5df", fontSize: 12, lineHeight: 19, marginTop: 5, textAlign: "right" },
+  heroCard: { minHeight: 142, overflow: "hidden", backgroundColor: "#e8f5f0", borderRadius: 24, padding: 22, justifyContent: "center", shadowColor: "#6b9489", shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 2 },
+  heroBackdrop: { position: "absolute", left: -8, bottom: -24, opacity: 0.78, transform: [{ rotate: "-8deg" }] },
+  heroCopy: { zIndex: 1, maxWidth: "82%", alignSelf: "flex-end", alignItems: "flex-end" },
+  heroTitle: { color: COLORS.tealDark, fontSize: 19, fontWeight: "900", textAlign: "right", lineHeight: 28 },
+  heroSubtitle: { color: "#35665d", fontSize: 12, lineHeight: 20, marginTop: 6, textAlign: "right" },
   sectionHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
   sectionHeaderCompact: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
   sectionTitle: { color: COLORS.ink, fontSize: 17, fontWeight: "800", textAlign: "right" },
@@ -461,8 +465,7 @@ const styles = StyleSheet.create({
   stepBadge: { width: 34, height: 34, borderRadius: 12, backgroundColor: "#e8eee9", alignItems: "center", justifyContent: "center" },
   stepBadgeText: { color: COLORS.tealDark, fontSize: 12, fontWeight: "900" },
   dropZone: { minHeight: 92, borderRadius: 19, borderWidth: 1.5, borderColor: "#b9d6cd", borderStyle: "dashed", backgroundColor: "#fbfffc", padding: 16, flexDirection: "row-reverse", alignItems: "center", gap: 12 },
-  uploadIcon: { width: 47, height: 47, borderRadius: 16, backgroundColor: COLORS.tealPale, alignItems: "center", justifyContent: "center" },
-  uploadIconText: { color: COLORS.teal, fontSize: 30, fontWeight: "300", lineHeight: 32 },
+  uploadIcon: { width: 47, height: 47, borderRadius: 16, backgroundColor: "#dff3ec", alignItems: "center", justifyContent: "center" },
   dropCopy: { flex: 1, alignItems: "flex-end" },
   dropTitle: { color: COLORS.ink, fontSize: 15, fontWeight: "800", textAlign: "right" },
   dropHint: { color: COLORS.muted, fontSize: 11, marginTop: 4, textAlign: "right" },
@@ -519,10 +522,10 @@ const styles = StyleSheet.create({
   noDataCard: { borderRadius: 20, backgroundColor: "#f0f5f0", borderWidth: 1, borderColor: "#dfebe1", padding: 24, alignItems: "center", gap: 8 },
   noDataTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800", textAlign: "center" },
   noDataText: { color: COLORS.muted, fontSize: 11, lineHeight: 18, textAlign: "center", maxWidth: 280 },
-  bottomNav: { position: "absolute", left: 12, right: 12, bottom: 12, minHeight: 72, borderRadius: 24, paddingHorizontal: 6, paddingVertical: 7, backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#d8e3de", flexDirection: "row-reverse", justifyContent: "space-around", shadowColor: COLORS.tealDark, shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 8 },
-  navItem: { minWidth: 72, flex: 1, borderRadius: 18, alignItems: "center", justifyContent: "center", gap: 3 },
+  bottomNav: { position: "absolute", left: 12, right: 12, minHeight: 64, borderRadius: 21, paddingHorizontal: 5, paddingVertical: 5, backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#d8e3de", flexDirection: "row-reverse", justifyContent: "space-around", shadowColor: COLORS.tealDark, shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 8 },
+  navItem: { minWidth: 68, minHeight: 52, flex: 1, borderRadius: 16, alignItems: "center", justifyContent: "center", gap: 2 },
   navItemActive: { backgroundColor: "#e7f7f2" },
-  navLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "700" },
+  navLabel: { color: COLORS.muted, fontSize: 9, fontWeight: "700" },
   navLabelActive: { color: COLORS.tealDark, fontWeight: "900" },
   disabled: { opacity: 0.48 },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },

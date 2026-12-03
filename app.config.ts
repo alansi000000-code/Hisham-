@@ -70,7 +70,7 @@ const config: ExpoConfig = {
     },
   },
   orientation: "portrait",
-  icon: "./assets/images/icon.png",
+  icon: "./assets/images/hisham-accounting-mark.png",
   scheme: env.scheme,
   userInterfaceStyle: "automatic",
   ios: {
@@ -83,10 +83,9 @@ const config: ExpoConfig = {
   android: {
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: {
-      backgroundColor: "#E6F4FE",
-      foregroundImage: "./assets/images/android-icon-foreground.png",
-      backgroundImage: "./assets/images/android-icon-background.png",
-      monochromeImage: "./assets/images/android-icon-monochrome.png",
+      backgroundColor: "#00201C",
+      foregroundImage: "./assets/images/hisham-accounting-mark.png",
+      monochromeImage: "./assets/images/hisham-accounting-mark.png",
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
