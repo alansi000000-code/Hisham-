@@ -94,7 +94,7 @@ export default function HomeScreen() {
   const [rows, setRows] = useState<ParsedNotification[]>([]);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [notice, setNotice] = useState("جاهز لاستقبال صور الإشعارات");
+  const [notice, setNotice] = useState("جاهز لترتيب مستنداتك المالية");
   const [lastEngine, setLastEngine] = useState("");
   const [resultTab, setResultTab] = useState<"summary" | "qasimi" | "wallet" | "raw">("summary");
   const [resultFilter, setResultFilter] = useState<"all" | ReviewState>("all");
@@ -120,7 +120,7 @@ export default function HomeScreen() {
   const walletCount = rows.filter((row) => row.documentType === "مستندات محفظة جيب").length;
 
   async function pickImages() {
-    setNotice("اختر صور الإشعارات من الاستوديو");
+    setNotice("اختر مستنداتك المفضلة وابدأ تجربة أكثر سلاسة");
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
@@ -130,7 +130,7 @@ export default function HomeScreen() {
     if (!result.canceled) {
       setAssets(result.assets);
       setRows([]);
-      setNotice(`تم اختيار ${result.assets.length} ${result.assets.length === 1 ? "صورة" : "صور"} — اضغط بدء المعالجة`);
+      setNotice(`تم اختيار ${result.assets.length} ${result.assets.length === 1 ? "مستند" : "مستندات"} — جاهزة لتنظيمها بسهولة`);
     }
   }
 
@@ -139,22 +139,22 @@ export default function HomeScreen() {
     setProcessing(true);
     setRows([]);
     setProgress(0);
-    setNotice("تجهيز محرك OCR المحلي…");
+    setNotice("نرتب معلوماتك بعناية…");
     const nextRows: ParsedNotification[] = [];
     let engine = "";
     for (let index = 0; index < assets.length; index += 1) {
       const asset = assets[index];
       const sourceName = asset.fileName || `إشعار ${index + 1}`;
-      setNotice(`جاري معالجة ${index + 1} من ${assets.length}: ${sourceName}`);
+      setNotice(`نجهز لك المستند ${index + 1} من ${assets.length}: ${sourceName}`);
       try {
         const result = await recognizeLocalText(asset.uri, sourceName);
         engine = result.engine;
         nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`, adminSettings));
       } catch (error) {
         const fallback = parseNotification("", sourceName, `${Date.now()}-${index}`, adminSettings);
-        fallback.statement = "تعذر تشغيل OCR المحلي — مراجعة يدوية [خطأ في القراءة]";
+        fallback.statement = "تعذر تجهيز هذا المستند — يحتاج إلى لمستك الأخيرة";
         fallback.reviewState = "خطأ في القراءة";
-        fallback.rawText = error instanceof Error ? error.message : "تعذر تشغيل محرك OCR";
+        fallback.rawText = "تعذر تجهيز هذا المستند حاليًا. يمكنك مراجعته وإكمال بياناته بسهولة.";
         nextRows.push(fallback);
       }
       setRows([...nextRows]);
@@ -164,8 +164,8 @@ export default function HomeScreen() {
     const walletRows = nextRows.filter((row) => row.documentType === "مستندات محفظة جيب");
     const unknownRows = nextRows.filter((row) => row.documentType === "غير محدد");
     setResultTab(qasimiRows.length > 0 && walletRows.length === 0 ? "qasimi" : walletRows.length > 0 && qasimiRows.length === 0 ? "wallet" : "summary");
-    setLastEngine(engine || (Platform.OS === "web" ? "معاينة المتصفح" : "OCR محلي"));
-    setNotice(`اكتملت المعالجة والفرز: ${walletRows.length} جيب · ${qasimiRows.length} قاسمي${unknownRows.length ? ` · ${unknownRows.length} غير محدد` : ""}`);
+    setLastEngine("تنظيم ذكي مع خصوصية مطمئنة");
+    setNotice(`اكتمل ترتيب ${nextRows.length} مستندًا${unknownRows.length ? " · بعض المستندات تحتاج لمستك الأخيرة" : " · كل شيء جاهز للمراجعة"}`);
     setProcessing(false);
   }
 
@@ -181,7 +181,7 @@ export default function HomeScreen() {
 
   async function exportCsv() {
     if (!rows.length) {
-      setNotice("اختر صوراً ثم شغّل المعالجة أولاً");
+      setNotice("أضف مستنداتك أولًا لتستفيد من تجربة الترتيب والتصدير");
       return;
     }
     try {
@@ -224,7 +224,7 @@ export default function HomeScreen() {
     setRows([]);
     setProgress(0);
     setLastEngine("");
-    setNotice("جاهز لاستقبال صور الإشعارات");
+    setNotice("جاهز لترتيب مستنداتك المالية");
   }
 
   return (
@@ -289,7 +289,7 @@ export default function HomeScreen() {
               style={({ pressed }) => [styles.primaryButton, (!assets.length || processing) && styles.disabled, pressed && styles.pressed]}
             >
               {processing ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.buttonIcon}>↻</Text>}
-              <Text style={styles.primaryButtonText}>{processing ? "جارٍ تجهيز البيانات…" : "ابدأ المعالجة"}</Text>
+              <Text style={styles.primaryButtonText}>{processing ? "جارٍ ترتيب معلوماتك…" : "ابدأ الترتيب"}</Text>
             </Pressable>
           </View>
 
@@ -300,7 +300,7 @@ export default function HomeScreen() {
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{notice}</Text>
               <Text style={styles.statusMeta}>
-                {lastEngine || "ستظهر حالة المعالجة هنا بعد اختيار المستندات"}
+                {lastEngine || "كل ما تحتاجه لإدارة مستنداتك بثقة"}
               </Text>
             </View>
           </View>
@@ -319,12 +319,12 @@ export default function HomeScreen() {
               <View style={styles.filterRow}>
                 {(["all", "جاهز", "مراجعة يدوية", "خطأ في القراءة"] as const).map((filter) => (
                   <Pressable key={filter} onPress={() => setResultFilter(filter)} style={[styles.filterChip, resultFilter === filter && styles.filterChipActive]}>
-                    <Text style={[styles.filterChipText, resultFilter === filter && styles.filterChipTextActive]}>{filter === "all" ? "الكل" : filter}</Text>
+                  <Text style={[styles.filterChipText, resultFilter === filter && styles.filterChipTextActive]}>{filter === "all" ? "الكل" : filter === "خطأ في القراءة" ? "يحتاج انتباهًا" : filter}</Text>
                   </Pressable>
                 ))}
               </View>
               <View style={styles.tabsRow}>
-                {([["summary", `الكل (${rows.length})`], ["qasimi", `القاسمي (${qasimiCount})`], ["wallet", `جيب (${walletCount})`], ["raw", "النص الكامل"]] as const).map(([tab, label]) => (
+                {([["summary", `الكل (${rows.length})`], ["qasimi", `القاسمي (${qasimiCount})`], ["wallet", `جيب (${walletCount})`], ["raw", "التفاصيل"]] as const).map(([tab, label]) => (
                   <Pressable key={tab} onPress={() => setResultTab(tab)} style={[styles.tabButton, resultTab === tab && styles.tabButtonActive]}>
                     <Text style={[styles.tabText, resultTab === tab && styles.tabTextActive]}>{label}</Text>
                   </Pressable>
@@ -392,7 +392,7 @@ export default function HomeScreen() {
                       <Field label="المودع" value={row.walletDepositor} onChangeText={(value) => updateRow(row.id, "walletDepositor", value)} />
                       <View style={styles.fieldWrapWide}><Text style={styles.fieldLabel}>البيان</Text><TextInput value={row.walletStatement} onChangeText={(value) => updateRow(row.id, "walletStatement", value)} style={[styles.fieldInput, styles.statementInput]} multiline textAlign="right" /></View>
                     </>}
-                    {resultTab === "raw" && <View style={styles.fieldWrapWide}><Text style={styles.fieldLabel}>النص الكامل — لا يتم إسقاط أي معلومة</Text><TextInput value={row.rawText} onChangeText={(value) => updateRow(row.id, "rawText", value)} style={[styles.fieldInput, styles.statementInput, { minHeight: 180 }]} multiline textAlign="right" /></View>}
+                    {resultTab === "raw" && <View style={styles.fieldWrapWide}><Text style={styles.fieldLabel}>تفاصيل المستند</Text><TextInput value={row.rawText} onChangeText={(value) => updateRow(row.id, "rawText", value)} style={[styles.fieldInput, styles.statementInput, { minHeight: 180 }]} multiline textAlign="right" /></View>}
                   </View>
                 </View>
               ))}
@@ -423,7 +423,7 @@ export default function HomeScreen() {
             <View style={styles.noDataCard}>
               <MaterialCommunityIcons name={activeTab === "review" ? "file-search-outline" : "file-export-outline"} size={32} color={COLORS.teal} />
               <Text style={styles.noDataTitle}>{activeTab === "review" ? "لا توجد بيانات للمراجعة بعد" : "لا يوجد كشف جاهز للتصدير بعد"}</Text>
-              <Text style={styles.noDataText}>ابدأ من مساحة العمل، اختر صور المستندات، ثم شغّل المعالجة.</Text>
+              <Text style={styles.noDataText}>ابدأ من مساحة العمل، أضف مستنداتك، واستمتع بمساحة منظمة وجاهزة للمشاركة.</Text>
             </View>
           )}
         </ScrollView>
