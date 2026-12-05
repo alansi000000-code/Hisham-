@@ -19,9 +19,12 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { AdminPanel } from "@/components/admin-panel";
+import { useThemeContext } from "@/lib/theme-provider";
 import {
+  CSV_COLUMN_LABELS,
   parseNotification,
   toCsv,
+  type CsvColumnKey,
   type ParsedNotification,
   type ReviewState,
 } from "@/lib/notification-parser";
@@ -48,13 +51,15 @@ const COLORS = {
 };
 
 function StatusPill({ state }: { state: ReviewState }) {
+  const { colorScheme } = useThemeContext();
+  const dark = colorScheme === "dark";
   const palette = state === "جاهز"
     ? { bg: COLORS.greenPale, color: COLORS.green }
     : state === "خطأ في القراءة"
       ? { bg: COLORS.redPale, color: COLORS.red }
       : { bg: COLORS.amberPale, color: COLORS.amber };
   return (
-    <View style={[styles.statusPill, { backgroundColor: palette.bg }]}>
+    <View style={[styles.statusPill, { backgroundColor: dark ? "#26332f" : palette.bg }]}>
       <View style={[styles.statusDot, { backgroundColor: palette.color }]} />
       <Text style={[styles.statusText, { color: palette.color }]}>{state}</Text>
     </View>
@@ -72,6 +77,8 @@ function Field({
   onChangeText: (value: string) => void;
   keyboardType?: "default" | "numeric";
 }) {
+  const { colorScheme } = useThemeContext();
+  const dark = colorScheme === "dark";
   return (
     <View style={styles.fieldWrap}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -81,7 +88,7 @@ function Field({
         keyboardType={keyboardType}
         placeholder="غير واضح"
         placeholderTextColor="#a4b0ad"
-        style={styles.fieldInput}
+        style={[styles.fieldInput, dark && styles.darkInput]}
         textAlign="right"
       />
     </View>
@@ -90,6 +97,12 @@ function Field({
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { colorScheme, setColorScheme } = useThemeContext();
+  const isDark = colorScheme === "dark";
+  const themeSurface = isDark ? "#101918" : COLORS.canvas;
+  const themeCard = isDark ? "#1a2422" : COLORS.card;
+  const themeInk = isDark ? "#e6efec" : COLORS.ink;
+  const themeMuted = isDark ? "#b8c9c4" : COLORS.muted;
   const [assets, setAssets] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [rows, setRows] = useState<ParsedNotification[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -101,10 +114,11 @@ export default function HomeScreen() {
   const [qasimiFilter, setQasimiFilter] = useState<"all" | "مدين" | "دائن">("all");
   const [adminPanelVisible, setAdminPanelVisible] = useState(false);
   const [adminSettings, setAdminSettings] = useState<SettingsProfile>();
+  const [exportColumns, setExportColumns] = useState<CsvColumnKey[]>([]);
   const [activeTab, setActiveTab] = useState<BottomTab>("workspace");
 
   useEffect(() => {
-    loadAdminSettings().then(setAdminSettings);
+    loadAdminSettings().then((settings) => { setAdminSettings(settings); setExportColumns(settings.csvColumns); });
   }, []);
 
   const readyCount = useMemo(() => rows.filter((row) => row.reviewState === "جاهز").length, [rows]);
@@ -185,7 +199,7 @@ export default function HomeScreen() {
       return;
     }
     try {
-      const csv = toCsv(rows, adminSettings?.csvColumns);
+      const csv = toCsv(rows, exportColumns.length ? exportColumns : adminSettings?.csvColumns);
       const filename = `كشف-الإشعارات-${new Date().toISOString().slice(0, 10)}.csv`;
       if (Platform.OS === "web") {
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -227,9 +241,26 @@ export default function HomeScreen() {
     setNotice("جاهز لترتيب مستنداتك المالية");
   }
 
+  function toggleExportColumn(column: CsvColumnKey) {
+    setExportColumns((current) => current.includes(column) ? current.filter((item) => item !== column) : [...current, column]);
+  }
+
   return (
-    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#f7f4ec]" safeAreaClassName="bg-[#f7f4ec]">
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}>
+    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-background" safeAreaClassName="bg-background">
+      <KeyboardAvoidingView style={[styles.flex, isDark && styles.darkSurface]} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}>
+        {activeTab === "review" && rows.length > 0 && <View style={[styles.stickyReviewHeader, { backgroundColor: themeSurface, borderBottomColor: isDark ? "#30423e" : COLORS.line }]}>
+          <View style={styles.resultsHeader}>
+            <View><Text style={[styles.sectionTitle, { color: themeInk }]}>مراجعة النتائج</Text><Text style={[styles.sectionHint, { color: themeMuted }]}>{readyCount} جاهزة · {reviewCount} تحتاج انتباهاً</Text></View>
+            <View style={styles.stepBadge}><Text style={styles.stepBadgeText}>02</Text></View>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+            {(["all", "جاهز", "مراجعة يدوية", "خطأ في القراءة"] as const).map((filter) => <Pressable key={filter} onPress={() => setResultFilter(filter)} style={[styles.filterChip, resultFilter === filter && styles.filterChipActive, isDark && styles.darkChip]}><Text style={[styles.filterChipText, resultFilter === filter && styles.filterChipTextActive, isDark && styles.darkText]}>{filter === "all" ? "الكل" : filter === "خطأ في القراءة" ? "يحتاج انتباهًا" : filter}</Text></Pressable>)}
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsRow}>
+            {([["summary", `الكل (${rows.length})`], ["qasimi", `القاسمي (${qasimiCount})`], ["wallet", `جيب (${walletCount})`], ["raw", "التفاصيل"]] as const).map(([tab, label]) => <Pressable key={tab} onPress={() => setResultTab(tab)} style={[styles.tabButton, resultTab === tab && styles.tabButtonActive]}><Text style={[styles.tabText, resultTab === tab && styles.tabTextActive]}>{label}</Text></Pressable>)}
+          </ScrollView>
+          {resultTab === "qasimi" && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{(["all", "مدين", "دائن"] as const).map((filter) => <Pressable key={filter} onPress={() => setQasimiFilter(filter)} style={[styles.filterChip, qasimiFilter === filter && styles.filterChipActive, isDark && styles.darkChip]}><Text style={[styles.filterChipText, qasimiFilter === filter && styles.filterChipTextActive, isDark && styles.darkText]}>{filter === "all" ? "كل إشعارات القاسمي" : `القاسمي ${filter}`}</Text></Pressable>)}</ScrollView>}
+        </View>}
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { paddingBottom: 108 + insets.bottom }]}
           showsVerticalScrollIndicator={false}
@@ -242,22 +273,25 @@ export default function HomeScreen() {
               <Image source={require("../../assets/images/hisham-accounting-mark.png")} style={styles.brandMarkImage} resizeMode="contain" />
             </View>
             <View style={styles.brandCopy}>
-              <Text style={styles.brandName}>هيش فلو | HishFlow</Text>
+              <Text style={[styles.brandName, { color: themeInk }]}>هيش فلو | HishFlow</Text>
               <Text style={styles.brandTagline}>للتدقيق المالي وأتمتة الأعمال</Text>
             </View>
             <View style={styles.offlineBadge}>
               <View style={styles.offlineDot} />
               <Text style={styles.offlineText}>بدون إنترنت</Text>
             </View>
+            <Pressable onPress={() => setColorScheme(isDark ? "light" : "dark")} style={[styles.themeToggle, isDark && styles.themeToggleDark]} accessibilityRole="button" accessibilityLabel="تبديل الوضع الليلي">
+              <MaterialCommunityIcons name={isDark ? "weather-sunny" : "moon-waning-crescent"} size={18} color={isDark ? "#ffe08a" : COLORS.tealDark} />
+            </Pressable>
           </View>
 
-          <View style={styles.heroCard}>
+          <View style={[styles.heroCard, isDark && styles.darkCard]}>
             <View style={styles.heroBackdrop} pointerEvents="none">
               <MaterialCommunityIcons name="file-document-edit-outline" size={118} color="#ccebe3" />
             </View>
             <View style={styles.heroCopy}>
-              <Text style={styles.heroTitle}>حوّل إشعاراتك إلى بيانات مالية مرتبة</Text>
-              <Text style={styles.heroSubtitle}>التقط المستند، راجع الحقول بثقة، ثم صدّر كشفك بسهولة.</Text>
+              <Text style={[styles.heroTitle, isDark && styles.darkText]}>حوّل إشعاراتك إلى بيانات مالية مرتبة</Text>
+              <Text style={[styles.heroSubtitle, isDark && styles.darkText]}>التقط المستند، راجع الحقول بثقة، ثم صدّر كشفك بسهولة.</Text>
             </View>
           </View>
 
@@ -272,7 +306,7 @@ export default function HomeScreen() {
           <Pressable
             onPress={pickImages}
             disabled={processing}
-            style={({ pressed }) => [styles.dropZone, pressed && styles.pressed, processing && styles.disabled]}
+            style={({ pressed }) => [styles.dropZone, isDark && styles.darkCard, pressed && styles.pressed, processing && styles.disabled]}
           >
             <View style={styles.uploadIcon}><MaterialCommunityIcons name="image-multiple-outline" size={25} color={COLORS.teal} /></View>
             <View style={styles.dropCopy}>
@@ -293,7 +327,7 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-          <View style={styles.statusCard}>
+          <View style={[styles.statusCard, isDark && styles.darkCard]}>
             <View style={[styles.statusRing, processing && styles.statusRingActive]}>
               <Text style={styles.statusRingText}>{processing ? `${Math.round(progress * 100)}%` : rows.length ? rows.length : "—"}</Text>
             </View>
@@ -306,42 +340,10 @@ export default function HomeScreen() {
           </View>
           </>}
 
-          {rows.length > 0 && (activeTab === "review" || activeTab === "export") && (
+          {rows.length > 0 && activeTab === "review" && (
             <>
-              <View style={styles.resultsHeader}>
-                <View>
-                  <Text style={styles.sectionTitle}>مراجعة النتائج</Text>
-                  <Text style={styles.sectionHint}>{readyCount} جاهزة · {reviewCount} تحتاج انتباهاً</Text>
-                </View>
-                <View style={styles.stepBadge}><Text style={styles.stepBadgeText}>02</Text></View>
-              </View>
-
-              <View style={styles.filterRow}>
-                {(["all", "جاهز", "مراجعة يدوية", "خطأ في القراءة"] as const).map((filter) => (
-                  <Pressable key={filter} onPress={() => setResultFilter(filter)} style={[styles.filterChip, resultFilter === filter && styles.filterChipActive]}>
-                  <Text style={[styles.filterChipText, resultFilter === filter && styles.filterChipTextActive]}>{filter === "all" ? "الكل" : filter === "خطأ في القراءة" ? "يحتاج انتباهًا" : filter}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={styles.tabsRow}>
-                {([["summary", `الكل (${rows.length})`], ["qasimi", `القاسمي (${qasimiCount})`], ["wallet", `جيب (${walletCount})`], ["raw", "التفاصيل"]] as const).map(([tab, label]) => (
-                  <Pressable key={tab} onPress={() => setResultTab(tab)} style={[styles.tabButton, resultTab === tab && styles.tabButtonActive]}>
-                    <Text style={[styles.tabText, resultTab === tab && styles.tabTextActive]}>{label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              {resultTab === "qasimi" && (
-                <View style={styles.filterRow}>
-                  {(["all", "مدين", "دائن"] as const).map((filter) => (
-                    <Pressable key={filter} onPress={() => setQasimiFilter(filter)} style={[styles.filterChip, qasimiFilter === filter && styles.filterChipActive]}>
-                      <Text style={[styles.filterChipText, qasimiFilter === filter && styles.filterChipTextActive]}>{filter === "all" ? "كل إشعارات القاسمي" : `القاسمي ${filter}`}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-
               {tabRows.map((row, index) => (
-                <View key={row.id} style={styles.resultCard}>
+                <View key={row.id} style={[styles.resultCard, isDark && styles.darkCard]}>
                   <View style={styles.resultTopLine}>
                     <View style={styles.resultIdentity}>
                       <View style={styles.resultNumber}><Text style={styles.resultNumberText}>{String(index + 1).padStart(2, "0")}</Text></View>
@@ -390,45 +392,36 @@ export default function HomeScreen() {
                       <Field label="تاريخ العملية" value={row.walletOperationDateTime} onChangeText={(value) => updateRow(row.id, "walletOperationDateTime", value)} />
                       <Field label="المستفيد" value={row.walletBeneficiary} onChangeText={(value) => updateRow(row.id, "walletBeneficiary", value)} />
                       <Field label="المودع" value={row.walletDepositor} onChangeText={(value) => updateRow(row.id, "walletDepositor", value)} />
-                      <View style={styles.fieldWrapWide}><Text style={styles.fieldLabel}>البيان</Text><TextInput value={row.walletStatement} onChangeText={(value) => updateRow(row.id, "walletStatement", value)} style={[styles.fieldInput, styles.statementInput]} multiline textAlign="right" /></View>
+                    <View style={styles.fieldWrapWide}><Text style={[styles.fieldLabel, isDark && styles.darkText]}>البيان</Text><TextInput value={row.walletStatement} onChangeText={(value) => updateRow(row.id, "walletStatement", value)} style={[styles.fieldInput, styles.statementInput, isDark && styles.darkInput]} multiline textAlign="right" /></View>
                     </>}
-                    {resultTab === "raw" && <View style={styles.fieldWrapWide}><Text style={styles.fieldLabel}>تفاصيل المستند</Text><TextInput value={row.rawText} onChangeText={(value) => updateRow(row.id, "rawText", value)} style={[styles.fieldInput, styles.statementInput, { minHeight: 180 }]} multiline textAlign="right" /></View>}
+                    {resultTab === "raw" && <View style={styles.fieldWrapWide}><Text style={[styles.fieldLabel, isDark && styles.darkText]}>تفاصيل المستند</Text><TextInput value={row.rawText} onChangeText={(value) => updateRow(row.id, "rawText", value)} style={[styles.fieldInput, styles.statementInput, { minHeight: 180 }, isDark && styles.darkInput]} multiline textAlign="right" /></View>}
                   </View>
                 </View>
               ))}
 
-              {activeTab === "export" && <View style={styles.exportSection}>
-                <View style={styles.sectionHeaderCompact}>
-                  <View>
-                    <Text style={styles.sectionTitle}>03 · التصدير والمشاركة</Text>
-                    <Text style={styles.sectionHint}>CSV بترميز UTF-8 وفاصل منقوطة ;</Text>
-                  </View>
-                </View>
-                <Pressable onPress={exportCsv} style={({ pressed }) => [styles.exportButton, pressed && styles.pressed]}>
-                  <Text style={styles.exportIcon}>⇧</Text>
-                  <View style={styles.exportCopy}>
-                    <Text style={styles.exportTitle}>تصدير ومشاركة الملف</Text>
-                    <Text style={styles.exportHint}>البريد · واتساب · البلوتوث · المزيد</Text>
-                  </View>
-                  <Text style={styles.chevronLight}>‹</Text>
-                </Pressable>
-                <Pressable onPress={clearAll} style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}>
-                  <Text style={styles.clearButtonText}>مسح النتائج والبدء من جديد</Text>
-                </Pressable>
-              </View>}
             </>
           )}
+
+          {activeTab === "export" && rows.length > 0 && <View style={[styles.exportWorkspace, { backgroundColor: themeSurface }]}>
+            <View style={styles.exportHeading}><View style={styles.exportHeadingIcon}><MaterialCommunityIcons name="file-table-outline" size={24} color={COLORS.teal} /></View><View style={styles.exportHeadingCopy}><Text style={[styles.sectionTitle, { color: themeInk }]}>كشفك جاهز للمشاركة</Text><Text style={[styles.sectionHint, { color: themeMuted }]}>اختر الأعمدة التي تهمك وشاهد معاينة مرتبة قبل التصدير.</Text></View></View>
+            <Text style={[styles.exportSubheading, { color: themeInk }]}>الأعمدة المختارة ({exportColumns.length})</Text>
+            <View style={styles.columnPicker}>{(Object.keys(CSV_COLUMN_LABELS) as CsvColumnKey[]).map((column) => <Pressable key={column} onPress={() => toggleExportColumn(column)} style={[styles.columnChip, exportColumns.includes(column) && styles.columnChipActive, isDark && styles.darkChip]}><MaterialCommunityIcons name={exportColumns.includes(column) ? "check-circle" : "circle-outline"} size={16} color={exportColumns.includes(column) ? COLORS.teal : themeMuted} /><Text style={[styles.columnChipText, { color: exportColumns.includes(column) ? COLORS.teal : themeMuted }]}>{CSV_COLUMN_LABELS[column]}</Text></Pressable>)}</View>
+            <Text style={[styles.exportSubheading, { color: themeInk }]}>معاينة الورقة</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sheetViewport} contentContainerStyle={styles.sheetContent}><View style={styles.sheet}><View style={styles.sheetRow}>{exportColumns.map((column) => <View key={column} style={[styles.sheetCell, styles.sheetHeaderCell]}><Text style={styles.sheetHeaderText} numberOfLines={2}>{CSV_COLUMN_LABELS[column]}</Text></View>)}</View>{rows.slice(0, 4).map((row, index) => <View key={row.id} style={styles.sheetRow}>{exportColumns.map((column) => <View key={`${row.id}-${column}`} style={styles.sheetCell}><Text style={[styles.sheetText, { color: themeInk }]} numberOfLines={2}>{String(row[column] ?? "")}</Text></View>)}</View>)}<View style={styles.sheetFooter}><MaterialCommunityIcons name="table-check" size={17} color={COLORS.teal} /><Text style={styles.sheetFooterText}>{rows.length} مستندات جاهزة · CSV</Text></View></View></ScrollView>
+            <Pressable onPress={exportCsv} style={({ pressed }) => [styles.exportButton, pressed && styles.pressed]}><MaterialCommunityIcons name="file-export-outline" size={24} color="#fff" /><View style={styles.exportCopy}><Text style={styles.exportTitle}>تصدير ومشاركة الكشف</Text><Text style={styles.exportHint}>ملف مرتب يناسب البريد وواتساب والمشاركة</Text></View><MaterialCommunityIcons name="arrow-left" size={22} color="#fff" /></Pressable>
+            <Pressable onPress={clearAll} style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}><Text style={styles.clearButtonText}>مسح النتائج والبدء من جديد</Text></Pressable>
+          </View>}
 
           {(activeTab === "review" || activeTab === "export") && !rows.length && (
             <View style={styles.noDataCard}>
               <MaterialCommunityIcons name={activeTab === "review" ? "file-search-outline" : "file-export-outline"} size={32} color={COLORS.teal} />
-              <Text style={styles.noDataTitle}>{activeTab === "review" ? "لا توجد بيانات للمراجعة بعد" : "لا يوجد كشف جاهز للتصدير بعد"}</Text>
-              <Text style={styles.noDataText}>ابدأ من مساحة العمل، أضف مستنداتك، واستمتع بمساحة منظمة وجاهزة للمشاركة.</Text>
+              <Text style={[styles.noDataTitle, { color: themeInk }]}>{activeTab === "review" ? "لا توجد بيانات للمراجعة بعد" : "لا يوجد كشف جاهز للتصدير بعد"}</Text>
+              <Text style={[styles.noDataText, { color: themeMuted }]}>ابدأ من مساحة العمل، أضف مستنداتك، واستمتع بمساحة منظمة وجاهزة للمشاركة.</Text>
             </View>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-      <View style={[styles.bottomNav, { bottom: Math.max(insets.bottom, 8) }]}>
+      <View style={[styles.bottomNav, { bottom: Math.max(insets.bottom, 8) }, isDark && styles.darkCard]}>
         {([
           ["workspace", "view-dashboard-outline", "مساحة العمل"],
           ["review", "clipboard-text-search-outline", "المراجعة"],
@@ -448,8 +441,15 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  darkSurface: { backgroundColor: "#101918" },
+  darkCard: { backgroundColor: "#1a2422", borderColor: "#30423e" },
+  darkInput: { backgroundColor: "#1d2927", borderColor: "#52645f", color: "#e6efec" },
+  darkText: { color: "#e6efec" },
+  darkChip: { backgroundColor: "#1a2422", borderColor: "#52645f" },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 118, gap: 18 },
   topLine: { flexDirection: "row-reverse", alignItems: "center", marginTop: 8, gap: 10 },
+  themeToggle: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#d9eee7", alignItems: "center", justifyContent: "center" },
+  themeToggleDark: { backgroundColor: "#273733" },
   brandMark: { width: 42, height: 42, borderRadius: 14, backgroundColor: COLORS.tealDark, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   brandMarkImage: { width: 36, height: 36 },
   brandCopy: { flex: 1, alignItems: "flex-end" },
@@ -490,6 +490,7 @@ const styles = StyleSheet.create({
   statusTitle: { color: COLORS.ink, fontSize: 13, fontWeight: "800", textAlign: "right" },
   statusMeta: { color: COLORS.muted, fontSize: 10, marginTop: 4, textAlign: "right" },
   resultsHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 6 },
+  stickyReviewHeader: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6, borderBottomWidth: 1, zIndex: 10, elevation: 4 },
   filterRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 7, marginTop: -8 },
   filterChip: { borderRadius: 999, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.card, paddingHorizontal: 10, paddingVertical: 7 },
   filterChipActive: { backgroundColor: COLORS.tealPale, borderColor: "#a9d5c7" },
@@ -517,6 +518,25 @@ const styles = StyleSheet.create({
   fieldInput: { flex: 1, minHeight: 39, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 7, color: COLORS.ink, fontSize: 12, backgroundColor: "#fbfcfa" },
   statementInput: { minHeight: 55, width: "100%" },
   exportSection: { marginTop: 5, gap: 10 },
+  exportWorkspace: { marginTop: 4, gap: 14, paddingBottom: 18 },
+  exportHeading: { flexDirection: "row-reverse", alignItems: "center", gap: 10 },
+  exportHeadingIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: "#d9eee7", alignItems: "center", justifyContent: "center" },
+  exportHeadingCopy: { flex: 1, alignItems: "flex-end" },
+  exportSubheading: { fontSize: 14, fontWeight: "900", textAlign: "right", marginTop: 2 },
+  columnPicker: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  columnChip: { flexDirection: "row-reverse", alignItems: "center", gap: 5, borderRadius: 999, borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.card, paddingHorizontal: 10, paddingVertical: 8 },
+  columnChipActive: { backgroundColor: "#d9eee7", borderColor: "#8fcdbd" },
+  columnChipText: { fontSize: 10, fontWeight: "800" },
+  sheetViewport: { borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, backgroundColor: "#f7faf8" },
+  sheetContent: { minWidth: "100%" },
+  sheet: { minWidth: 680, padding: 8, gap: 1 },
+  sheetRow: { flexDirection: "row-reverse", minHeight: 42 },
+  sheetCell: { width: 120, minHeight: 42, paddingHorizontal: 8, paddingVertical: 7, justifyContent: "center", borderWidth: 0.5, borderColor: "#d3ded9", backgroundColor: "#ffffff" },
+  sheetHeaderCell: { backgroundColor: COLORS.teal },
+  sheetHeaderText: { color: "#ffffff", fontSize: 10, fontWeight: "900", textAlign: "right" },
+  sheetText: { fontSize: 10, textAlign: "right" },
+  sheetFooter: { flexDirection: "row-reverse", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#e3f3ee" },
+  sheetFooterText: { color: COLORS.tealDark, fontSize: 11, fontWeight: "800" },
   exportButton: { minHeight: 72, borderRadius: 19, backgroundColor: COLORS.teal, paddingHorizontal: 16, flexDirection: "row-reverse", alignItems: "center", gap: 12 },
   exportIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: "rgba(255,255,255,0.16)", textAlign: "center", textAlignVertical: "center", color: "#fff", fontSize: 25, lineHeight: 39 },
   exportCopy: { flex: 1, alignItems: "flex-end" },
