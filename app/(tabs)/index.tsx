@@ -81,7 +81,7 @@ function Field({
   const dark = colorScheme === "dark";
   return (
     <View style={styles.fieldWrap}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+        <Text style={[styles.fieldLabel, dark && styles.darkText]}>{label}</Text>
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -310,8 +310,8 @@ export default function HomeScreen() {
           >
             <View style={styles.uploadIcon}><MaterialCommunityIcons name="image-multiple-outline" size={25} color={COLORS.teal} /></View>
             <View style={styles.dropCopy}>
-              <Text style={styles.dropTitle}>{assets.length ? `${assets.length} مستندات جاهزة للمعالجة` : "اختر صور المستندات"}</Text>
-              <Text style={styles.dropHint}>حدّد صورة واحدة أو عدة صور للبدء</Text>
+              <Text style={[styles.dropTitle, isDark && styles.darkText]}>{assets.length ? `${assets.length} مستندات جاهزة للمعالجة` : "اختر صور المستندات"}</Text>
+              <Text style={[styles.dropHint, isDark && styles.darkText]}>حدّد صورة واحدة أو عدة صور للبدء</Text>
             </View>
             <Text style={styles.chevron}>‹</Text>
           </Pressable>
@@ -332,8 +332,8 @@ export default function HomeScreen() {
               <Text style={styles.statusRingText}>{processing ? `${Math.round(progress * 100)}%` : rows.length ? rows.length : "—"}</Text>
             </View>
             <View style={styles.statusCopy}>
-              <Text style={styles.statusTitle}>{notice}</Text>
-              <Text style={styles.statusMeta}>
+              <Text style={[styles.statusTitle, isDark && styles.darkText]}>{notice}</Text>
+              <Text style={[styles.statusMeta, isDark && styles.darkText]}>
                 {lastEngine || "كل ما تحتاجه لإدارة مستنداتك بثقة"}
               </Text>
             </View>
@@ -348,8 +348,8 @@ export default function HomeScreen() {
                     <View style={styles.resultIdentity}>
                       <View style={styles.resultNumber}><Text style={styles.resultNumberText}>{String(index + 1).padStart(2, "0")}</Text></View>
                       <View>
-                        <Text style={styles.resultSource} numberOfLines={1}>{row.sourceName}</Text>
-                        <Text style={styles.resultType}>{row.documentType} · {row.kind}</Text>
+                        <Text style={[styles.resultSource, isDark && styles.darkText]} numberOfLines={1}>{row.sourceName}</Text>
+                        <Text style={[styles.resultType, isDark && styles.darkText]}>{row.documentType} · {row.kind}</Text>
                       </View>
                     </View>
                     <StatusPill state={row.reviewState} />
@@ -430,7 +430,7 @@ export default function HomeScreen() {
         ] as const).map(([tab, icon, label]) => (
           <Pressable key={tab} onPress={() => { setActiveTab(tab); if (tab === "settings") setAdminPanelVisible(true); }} style={[styles.navItem, activeTab === tab && styles.navItemActive]} accessibilityRole="button" accessibilityLabel={label}>
             <MaterialCommunityIcons name={icon} size={20} color={activeTab === tab ? COLORS.teal : COLORS.muted} />
-            <Text style={[styles.navLabel, activeTab === tab && styles.navLabelActive]}>{label}</Text>
+            <Text style={[styles.navLabel, activeTab === tab && styles.navLabelActive, isDark && styles.darkText]}>{label}</Text>
           </Pressable>
         ))}
       </View>
@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
   darkSurface: { backgroundColor: "#101918" },
   darkCard: { backgroundColor: "#1a2422", borderColor: "#30423e" },
   darkInput: { backgroundColor: "#1d2927", borderColor: "#52645f", color: "#e6efec" },
-  darkText: { color: "#e6efec" },
+  darkText: { color: "#e6efec", fontFamily: "sans-serif" },
   darkChip: { backgroundColor: "#1a2422", borderColor: "#52645f" },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 118, gap: 18 },
   topLine: { flexDirection: "row-reverse", alignItems: "center", marginTop: 8, gap: 10 },
@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
   brandMarkImage: { width: 36, height: 36 },
   brandCopy: { flex: 1, alignItems: "flex-end" },
   eyebrow: { color: COLORS.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
-  brandName: { color: COLORS.ink, fontSize: 18, fontWeight: "800", marginTop: 1 },
+  brandName: { color: COLORS.ink, fontSize: 18, fontWeight: "800", fontFamily: "sans-serif", marginTop: 1 },
   brandTagline: { color: COLORS.teal, fontSize: 10, fontWeight: "700", marginTop: 1 },
   offlineBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 5, backgroundColor: COLORS.tealPale, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999 },
   offlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.teal },
@@ -462,19 +462,19 @@ const styles = StyleSheet.create({
   heroCard: { minHeight: 142, overflow: "hidden", backgroundColor: "#e8f5f0", borderRadius: 24, padding: 22, justifyContent: "center", shadowColor: "#6b9489", shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 2 },
   heroBackdrop: { position: "absolute", left: -8, bottom: -24, opacity: 0.78, transform: [{ rotate: "-8deg" }] },
   heroCopy: { zIndex: 1, maxWidth: "82%", alignSelf: "flex-end", alignItems: "flex-end" },
-  heroTitle: { color: COLORS.tealDark, fontSize: 19, fontWeight: "900", textAlign: "right", lineHeight: 28 },
-  heroSubtitle: { color: "#35665d", fontSize: 12, lineHeight: 20, marginTop: 6, textAlign: "right" },
+  heroTitle: { color: COLORS.tealDark, fontSize: 19, fontWeight: "900", fontFamily: "sans-serif", textAlign: "right", lineHeight: 28 },
+  heroSubtitle: { color: "#35665d", fontSize: 12, fontWeight: "500", fontFamily: "sans-serif", lineHeight: 20, marginTop: 6, textAlign: "right" },
   sectionHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
   sectionHeaderCompact: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
-  sectionTitle: { color: COLORS.ink, fontSize: 17, fontWeight: "800", textAlign: "right" },
-  sectionHint: { color: COLORS.muted, fontSize: 11, marginTop: 3, textAlign: "right" },
+  sectionTitle: { color: COLORS.ink, fontSize: 17, fontWeight: "800", fontFamily: "sans-serif", textAlign: "right" },
+  sectionHint: { color: COLORS.muted, fontSize: 11, fontWeight: "500", fontFamily: "sans-serif", marginTop: 3, textAlign: "right" },
   stepBadge: { width: 34, height: 34, borderRadius: 12, backgroundColor: "#e8eee9", alignItems: "center", justifyContent: "center" },
   stepBadgeText: { color: COLORS.tealDark, fontSize: 12, fontWeight: "900" },
   dropZone: { minHeight: 92, borderRadius: 19, borderWidth: 1.5, borderColor: "#b9d6cd", borderStyle: "dashed", backgroundColor: "#fbfffc", padding: 16, flexDirection: "row-reverse", alignItems: "center", gap: 12 },
   uploadIcon: { width: 47, height: 47, borderRadius: 16, backgroundColor: "#dff3ec", alignItems: "center", justifyContent: "center" },
   dropCopy: { flex: 1, alignItems: "flex-end" },
-  dropTitle: { color: COLORS.ink, fontSize: 15, fontWeight: "800", textAlign: "right" },
-  dropHint: { color: COLORS.muted, fontSize: 11, marginTop: 4, textAlign: "right" },
+  dropTitle: { color: COLORS.ink, fontSize: 15, fontWeight: "800", fontFamily: "sans-serif", textAlign: "right" },
+  dropHint: { color: COLORS.muted, fontSize: 11, fontWeight: "500", fontFamily: "sans-serif", marginTop: 4, textAlign: "right" },
   chevron: { color: COLORS.teal, fontSize: 29, fontWeight: "200", transform: [{ rotate: "180deg" }] },
   actionRow: { flexDirection: "row-reverse", gap: 10 },
   primaryButton: { flex: 1, minHeight: 50, borderRadius: 16, backgroundColor: COLORS.teal, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 8 },
@@ -487,8 +487,8 @@ const styles = StyleSheet.create({
   statusRingActive: { borderColor: COLORS.teal, backgroundColor: COLORS.tealPale },
   statusRingText: { color: COLORS.tealDark, fontSize: 14, fontWeight: "900" },
   statusCopy: { flex: 1, alignItems: "flex-end" },
-  statusTitle: { color: COLORS.ink, fontSize: 13, fontWeight: "800", textAlign: "right" },
-  statusMeta: { color: COLORS.muted, fontSize: 10, marginTop: 4, textAlign: "right" },
+  statusTitle: { color: COLORS.ink, fontSize: 13, fontWeight: "800", fontFamily: "sans-serif", textAlign: "right" },
+  statusMeta: { color: COLORS.muted, fontSize: 10, fontWeight: "500", fontFamily: "sans-serif", marginTop: 4, textAlign: "right" },
   resultsHeader: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", marginTop: 6 },
   stickyReviewHeader: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6, borderBottomWidth: 1, zIndex: 10, elevation: 4 },
   filterRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 7, marginTop: -8 },
@@ -506,16 +506,16 @@ const styles = StyleSheet.create({
   resultIdentity: { flexDirection: "row-reverse", alignItems: "center", gap: 9, flex: 1 },
   resultNumber: { width: 34, height: 34, borderRadius: 12, backgroundColor: COLORS.tealPale, alignItems: "center", justifyContent: "center" },
   resultNumberText: { color: COLORS.tealDark, fontSize: 11, fontWeight: "900" },
-  resultSource: { color: COLORS.ink, fontSize: 13, fontWeight: "800", maxWidth: 150, textAlign: "right" },
-  resultType: { color: COLORS.muted, fontSize: 11, marginTop: 2, textAlign: "right" },
+  resultSource: { color: COLORS.ink, fontSize: 13, fontWeight: "800", fontFamily: "sans-serif", maxWidth: 150, textAlign: "right" },
+  resultType: { color: COLORS.muted, fontSize: 11, fontWeight: "500", fontFamily: "sans-serif", marginTop: 2, textAlign: "right" },
   statusPill: { flexDirection: "row-reverse", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 10, fontWeight: "800" },
   fieldsGrid: { gap: 10 },
   fieldWrap: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
   fieldWrapWide: { gap: 5 },
-  fieldLabel: { minWidth: 81, color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "right" },
-  fieldInput: { flex: 1, minHeight: 39, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 7, color: COLORS.ink, fontSize: 12, backgroundColor: "#fbfcfa" },
+  fieldLabel: { minWidth: 81, color: COLORS.muted, fontSize: 11, fontWeight: "700", fontFamily: "sans-serif", textAlign: "right" },
+  fieldInput: { flex: 1, minHeight: 39, borderWidth: 1, borderColor: COLORS.line, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 7, color: COLORS.ink, fontSize: 12, fontWeight: "500", fontFamily: "sans-serif", backgroundColor: "#fbfcfa" },
   statementInput: { minHeight: 55, width: "100%" },
   exportSection: { marginTop: 5, gap: 10 },
   exportWorkspace: { marginTop: 4, gap: 14, paddingBottom: 18 },
