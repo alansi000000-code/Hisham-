@@ -165,6 +165,8 @@ export default function HomeScreen() {
         engine = result.engine;
         nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`, adminSettings));
       } catch (error) {
+        const message = error instanceof Error ? error.message : "تعذر تشغيل محرك قراءة الصورة";
+        Alert.alert("تعذر قراءة الصورة", message);
         const fallback = parseNotification("", sourceName, `${Date.now()}-${index}`, adminSettings);
         fallback.statement = "تعذر تجهيز هذا المستند — يحتاج إلى لمستك الأخيرة";
         fallback.reviewState = "خطأ في القراءة";

@@ -5,6 +5,12 @@ import * as ImageManipulator from "expo-image-manipulator";
 const DETECTION_MODEL = require("../../assets/models/det.onnx");
 const RECOGNITION_MODEL = require("../../assets/models/arabic_rec.onnx");
 const DICTIONARY_MODEL = require("../../assets/models/arabic_dict.txt");
+const MODEL_DIRECTORY = `${FileSystem.documentDirectory}hishflow-models/`;
+const MODEL_FILES = [
+  { moduleId: DETECTION_MODEL, name: "det.onnx", minimumBytes: 1024 * 1024 },
+  { moduleId: RECOGNITION_MODEL, name: "arabic_rec.onnx", minimumBytes: 1024 * 1024 },
+  { moduleId: DICTIONARY_MODEL, name: "arabic_dict.txt", minimumBytes: 128 },
+];
 
 let servicePromise;
 
@@ -15,10 +21,25 @@ function base64ToArrayBuffer(value) {
   return bytes.buffer;
 }
 
-async function assetToArrayBuffer(moduleId) {
-  const asset = Asset.fromModule(moduleId);
-  await asset.downloadAsync();
-  const uri = asset.localUri || asset.uri;
+async function ensureLocalAsset(moduleId, name, minimumBytes) {
+  await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
+  const targetUri = `${MODEL_DIRECTORY}${name}`;
+  const existing = await FileSystem.getInfoAsync(targetUri);
+  if (!existing.exists || (existing.size || 0) < minimumBytes) {
+    const asset = Asset.fromModule(moduleId);
+    await asset.downloadAsync();
+    const sourceUri = asset.localUri || asset.uri;
+    await FileSystem.deleteAsync(targetUri, { idempotent: true });
+    await FileSystem.copyAsync({ from: sourceUri, to: targetUri });
+  }
+  const verified = await FileSystem.getInfoAsync(targetUri);
+  if (!verified.exists || (verified.size || 0) < minimumBytes) {
+    throw new Error(`ملف نموذج OCR المحلي غير صالح: ${name}`);
+  }
+  return targetUri;
+}
+
+async function localFileToArrayBuffer(uri) {
   const base64 = await FileSystem.readAsStringAsync(uri, {
     encoding: FileSystem.EncodingType.Base64,
   });
@@ -26,31 +47,37 @@ async function assetToArrayBuffer(moduleId) {
 }
 
 async function uriToArrayBuffer(uri) {
-  const base64 = await FileSystem.readAsStringAsync(uri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  return base64ToArrayBuffer(base64);
+  return localFileToArrayBuffer(uri);
 }
 
 async function getService() {
   if (!servicePromise) {
     servicePromise = (async () => {
-      const [{ PaddleOcrService }, detection, recognition, dictionary] = await Promise.all([
+      const [{ PaddleOcrService }, localFiles] = await Promise.all([
         Promise.resolve(require("ppu-paddle-ocr/mobile")),
-        assetToArrayBuffer(DETECTION_MODEL),
-        assetToArrayBuffer(RECOGNITION_MODEL),
-        assetToArrayBuffer(DICTIONARY_MODEL),
+        Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes))),
       ]);
+      const [detectionPath, recognitionPath, dictionaryPath] = localFiles;
+      const [detection, recognition, dictionary] = await Promise.all(localFiles.map(localFileToArrayBuffer));
       const service = new PaddleOcrService({
         model: {
+          // ppu-paddle-ocr's mobile loader accepts buffers; these buffers are
+          // read from the verified persistent local paths above, never asset://.
           detection,
           recognition,
           charactersDictionary: dictionary,
         },
         session: { executionProviders: ["cpu"] },
         detection: { maxSideLength: 1920 },
-        recognition: { strategy: "per-box", minimumConfidence: 0.15 },
+        recognition: {
+          strategy: "per-box",
+          minimumConfidence: 0.15,
+          charactersDictionary: [],
+        },
       });
+      void detectionPath;
+      void recognitionPath;
+      void dictionaryPath;
       await service.initialize();
       return service;
     })().catch((error) => {
@@ -115,6 +142,7 @@ export async function recognizeArabicOCR(uri) {
   const result = await (await getService()).recognize(image, {
     strategy: "per-box",
     minimumConfidence: 0.15,
+    flatten: true,
   });
   return sortArabicResults(result.results || []);
 }

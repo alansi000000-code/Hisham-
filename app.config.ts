@@ -59,7 +59,7 @@ const publicRuntime = {
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
 };
 
-const config: ExpoConfig = {
+const config: ExpoConfig & { newArchEnabled?: boolean } = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.0.0",
@@ -73,6 +73,7 @@ const config: ExpoConfig = {
   icon: "./assets/images/hisham-accounting-mark.png",
   scheme: env.scheme,
   userInterfaceStyle: "automatic",
+  newArchEnabled: false,
   ios: {
     supportsTablet: true,
     bundleIdentifier: env.iosBundleId,
