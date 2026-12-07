@@ -56,7 +56,7 @@ async function prepareLocalJpeg(uri) {
   await FileSystem.makeDirectoryAsync(OCR_CACHE_DIRECTORY, { intermediates: true });
   const transformed = await ImageManipulator.manipulateAsync(
     uri,
-    [{ resize: { width: 1280 } }],
+    [{ resize: { width: 800 } }],
     { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG },
   );
   const targetUri = `${OCR_CACHE_DIRECTORY}input-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
@@ -258,26 +258,32 @@ function decodeCtc(data, dims, dictionary) {
   return text;
 }
 
-async function createEngine() {
+function nativeModelPath(uri) {
+  return uri.replace(/^file:\/\//, "");
+}
+
+async function createEngine(onStatus = () => {}) {
+  onStatus("[1] نسخ النماذج");
   const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
-  const [detectionBuffer, recognitionBuffer, dictionaryBuffer] = await Promise.all(localFiles.map(localFileToArrayBuffer));
-  const [detection, recognition] = await Promise.all([
-    ort.InferenceSession.create(detectionBuffer),
-    ort.InferenceSession.create(recognitionBuffer),
-  ]);
+  onStatus("[2] تحميل جلسة الكشف");
+  const detection = await ort.InferenceSession.create(nativeModelPath(localFiles[0]));
+  onStatus("[3] تحميل جلسة التعرف");
+  const recognition = await ort.InferenceSession.create(nativeModelPath(localFiles[1]));
+  const dictionaryBuffer = await localFileToArrayBuffer(localFiles[2]);
   const dictionary = readDictionary(dictionaryBuffer);
   if (!dictionary.length) throw new Error("قاموس OCR فارغ");
   return { detection, recognition, dictionary };
 }
 
-async function getEngine() {
+async function getEngine(onStatus = () => {}) {
   if (!servicePromise) {
-    servicePromise = createEngine().catch((error) => { servicePromise = undefined; throw error; });
+    servicePromise = createEngine(onStatus).catch((error) => { servicePromise = undefined; throw error; });
   }
   return servicePromise;
 }
 
-async function detectLines(engine, image) {
+async function detectLines(engine, image, onStatus = () => {}) {
+  onStatus("[5] تشغيل الكشف");
   const boxed = letterbox(image);
   const inputName = engine.detection.inputNames[0];
   const outputName = engine.detection.outputNames[0];
@@ -298,13 +304,14 @@ async function detectLines(engine, image) {
   }, image, boxed));
 }
 
-async function recognizeCrop(engine, image, box) {
+async function recognizeCrop(engine, image, box, onStatus = () => {}) {
   const crop = cropRgb(image, box);
   const width = Math.max(16, Math.min(320, Math.ceil((crop.width * RECOGNITION_HEIGHT / crop.height) / 16) * 16));
   const resized = resizeRgb(crop.data, crop.width, crop.height, width, RECOGNITION_HEIGHT);
   const inputName = engine.recognition.inputNames[0];
   const outputName = engine.recognition.outputNames[0];
   const input = new ort.Tensor("float32", rgbToTensor(resized, width, RECOGNITION_HEIGHT), [1, 3, RECOGNITION_HEIGHT, width]);
+  onStatus("[6] تشغيل التعرف");
   const outputs = await engine.recognition.run({ [inputName]: input });
   const output = outputs[outputName];
   if (!output || output.dims.length !== 3) throw new Error("خرج نموذج التعرف غير صالح");
@@ -332,9 +339,14 @@ function sortResults(results) {
   return lines.sort((a, b) => a.top - b.top).map((line) => line.items.sort((a, b) => b.box.x - a.box.x).map((item) => cleanForCsv(item.text)).filter(Boolean).join(" ")).filter(Boolean).join("\n");
 }
 
-export async function recognizeArabicOCR(uri) {
+/**
+ * @param {string} uri
+ * @param {(stepMessage: string) => void} [onStatus]
+ */
+export async function recognizeArabicOCR(uri, onStatus = () => {}) {
   const localJpegUri = await prepareLocalJpeg(uri);
   try {
+    onStatus("[4] فك تشفير الصورة");
     const jpegBytes = new Uint8Array(await localFileToArrayBuffer(localJpegUri));
     const decoded = jpeg.decode(jpegBytes, { useTArray: true });
     const image = { width: decoded.width, height: decoded.height, data: new Uint8Array(decoded.data.length / 4 * 3) };
@@ -343,10 +355,10 @@ export async function recognizeArabicOCR(uri) {
       image.data[target + 1] = decoded.data[source + 1];
       image.data[target + 2] = decoded.data[source + 2];
     }
-    const engine = await getEngine();
-    const boxes = await detectLines(engine, image);
+    const engine = await getEngine(onStatus);
+    const boxes = await detectLines(engine, image, onStatus);
     const results = [];
-    for (const box of boxes) results.push({ box, text: await recognizeCrop(engine, image, box) });
+    for (const box of boxes) results.push({ box, text: await recognizeCrop(engine, image, box, onStatus) });
     return sortResults(results);
   } finally {
     await FileSystem.deleteAsync(localJpegUri, { idempotent: true });

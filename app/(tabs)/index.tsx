@@ -108,6 +108,7 @@ export default function HomeScreen() {
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [notice, setNotice] = useState("جاهز لترتيب مستنداتك المالية");
+  const [ocrStatus, setOcrStatus] = useState("لم تبدأ قراءة الصورة بعد");
   const [lastEngine, setLastEngine] = useState("");
   const [resultTab, setResultTab] = useState<"summary" | "qasimi" | "wallet" | "raw">("summary");
   const [resultFilter, setResultFilter] = useState<"all" | ReviewState>("all");
@@ -153,6 +154,7 @@ export default function HomeScreen() {
     setProcessing(true);
     setRows([]);
     setProgress(0);
+    setOcrStatus("بدء قراءة الصورة…");
     setNotice("نرتب معلوماتك بعناية…");
     const nextRows: ParsedNotification[] = [];
     let engine = "";
@@ -161,7 +163,7 @@ export default function HomeScreen() {
       const sourceName = asset.fileName || `إشعار ${index + 1}`;
       setNotice(`نجهز لك المستند ${index + 1} من ${assets.length}: ${sourceName}`);
       try {
-        const result = await recognizeLocalText(asset.uri, sourceName);
+        const result = await recognizeLocalText(asset.uri, sourceName, setOcrStatus);
         engine = result.engine;
         nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`, adminSettings));
       } catch (error) {
@@ -318,6 +320,7 @@ export default function HomeScreen() {
             <Text style={styles.chevron}>‹</Text>
           </Pressable>
 
+          <Text style={[styles.ocrStepText, isDark && styles.darkText]}>{ocrStatus}</Text>
           <View style={styles.actionRow}>
             <Pressable
               onPress={processImages}
@@ -478,6 +481,7 @@ const styles = StyleSheet.create({
   dropTitle: { color: COLORS.ink, fontSize: 15, fontWeight: "800", fontFamily: "sans-serif", textAlign: "right" },
   dropHint: { color: COLORS.muted, fontSize: 11, fontWeight: "500", fontFamily: "sans-serif", marginTop: 4, textAlign: "right" },
   chevron: { color: COLORS.teal, fontSize: 29, fontWeight: "200", transform: [{ rotate: "180deg" }] },
+  ocrStepText: { color: COLORS.tealDark, fontSize: 12, fontWeight: "800", textAlign: "right", minHeight: 20, paddingHorizontal: 4 },
   actionRow: { flexDirection: "row-reverse", gap: 10 },
   primaryButton: { flex: 1, minHeight: 50, borderRadius: 16, backgroundColor: COLORS.teal, flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: 8 },
   primaryButtonText: { color: "#fff", fontSize: 14, fontWeight: "800" },
