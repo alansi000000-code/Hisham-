@@ -114,6 +114,7 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-sharing",
     "onnxruntime-react-native",
+    "./plugins/with-gradle-memory.js",
     [
       "expo-audio",
       {
@@ -143,8 +144,11 @@ const config: ExpoConfig = {
       "expo-build-properties",
       {
         android: {
-          buildArchs: ["armeabi-v7a", "arm64-v8a"],
           minSdkVersion: 24,
+          buildArchs: ["arm64-v8a"],
+          packagingOptions: {
+            pickFirst: ["**/libc++_shared.so"],
+          },
         },
       },
     ],
