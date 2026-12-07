@@ -1,6 +1,8 @@
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
+import * as ort from "onnxruntime-react-native";
+import jpeg from "jpeg-js";
 
 const DETECTION_MODEL = require("../../assets/models/det.onnx");
 const RECOGNITION_MODEL = require("../../assets/models/arabic_rec.onnx");
@@ -12,6 +14,9 @@ const MODEL_FILES = [
   { moduleId: RECOGNITION_MODEL, name: "arabic_rec.onnx", minimumBytes: 1024 * 1024 },
   { moduleId: DICTIONARY_MODEL, name: "arabic_dict.txt", minimumBytes: 128 },
 ];
+const DETECTION_SIZE = 640;
+const RECOGNITION_HEIGHT = 48;
+const DETECTION_THRESHOLD = 0.30;
 
 let servicePromise;
 
@@ -47,10 +52,6 @@ async function localFileToArrayBuffer(uri) {
   return base64ToArrayBuffer(base64);
 }
 
-async function uriToArrayBuffer(uri) {
-  return localFileToArrayBuffer(uri);
-}
-
 async function prepareLocalJpeg(uri) {
   await FileSystem.makeDirectoryAsync(OCR_CACHE_DIRECTORY, { intermediates: true });
   const transformed = await ImageManipulator.manipulateAsync(
@@ -61,114 +62,297 @@ async function prepareLocalJpeg(uri) {
   const targetUri = `${OCR_CACHE_DIRECTORY}input-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
   await FileSystem.copyAsync({ from: transformed.uri, to: targetUri });
   const info = await FileSystem.getInfoAsync(targetUri);
-  if (!info.exists || (info.size || 0) === 0) {
-    throw new Error("تعذر إنشاء ملف JPEG محلي صالح للصورة");
-  }
+  if (!info.exists || (info.size || 0) === 0) throw new Error("تعذر إنشاء ملف JPEG محلي صالح للصورة");
   return targetUri;
 }
 
-async function getService() {
+function utf8Decode(buffer) {
+  let text = "";
+  const bytes = new Uint8Array(buffer);
+  for (let index = 0; index < bytes.length;) {
+    const first = bytes[index++];
+    if (first < 0x80) { text += String.fromCharCode(first); continue; }
+    if ((first & 0xe0) === 0xc0) {
+      const second = bytes[index++] & 0x3f;
+      text += String.fromCharCode(((first & 0x1f) << 6) | second);
+      continue;
+    }
+    if ((first & 0xf0) === 0xe0) {
+      const second = bytes[index++] & 0x3f;
+      const third = bytes[index++] & 0x3f;
+      text += String.fromCharCode(((first & 0x0f) << 12) | (second << 6) | third);
+      continue;
+    }
+    const second = bytes[index++] & 0x3f;
+    const third = bytes[index++] & 0x3f;
+    const fourth = bytes[index++] & 0x3f;
+    const codePoint = ((first & 0x07) << 18) | (second << 12) | (third << 6) | fourth;
+    text += String.fromCodePoint(codePoint);
+  }
+  return text;
+}
+
+function readDictionary(buffer) {
+  const text = utf8Decode(buffer);
+  return text.split(/\r?\n/);
+}
+
+function clamp(value, low, high) {
+  return Math.max(low, Math.min(high, value));
+}
+
+function resizeRgb(source, width, height, targetWidth, targetHeight) {
+  const output = new Uint8Array(targetWidth * targetHeight * 3);
+  const scaleX = width / targetWidth;
+  const scaleY = height / targetHeight;
+  for (let y = 0; y < targetHeight; y += 1) {
+    const sourceY = Math.min(height - 1, Math.floor(y * scaleY));
+    for (let x = 0; x < targetWidth; x += 1) {
+      const sourceX = Math.min(width - 1, Math.floor(x * scaleX));
+      const sourceOffset = (sourceY * width + sourceX) * 3;
+      const targetOffset = (y * targetWidth + x) * 3;
+      output[targetOffset] = source[sourceOffset];
+      output[targetOffset + 1] = source[sourceOffset + 1];
+      output[targetOffset + 2] = source[sourceOffset + 2];
+    }
+  }
+  return output;
+}
+
+function adaptiveNormalizeRgb(rgb) {
+  let sum = 0;
+  let sumSquares = 0;
+  const pixels = rgb.length / 3;
+  for (let index = 0; index < rgb.length; index += 3) {
+    const luminance = 0.299 * rgb[index] + 0.587 * rgb[index + 1] + 0.114 * rgb[index + 2];
+    sum += luminance;
+    sumSquares += luminance * luminance;
+  }
+  const mean = sum / Math.max(1, pixels);
+  const deviation = Math.sqrt(Math.max(1, sumSquares / Math.max(1, pixels) - mean * mean));
+  const output = new Float32Array(rgb.length);
+  for (let index = 0; index < rgb.length; index += 1) {
+    const luminance = 0.299 * rgb[index] + 0.587 * rgb[index + 1] + 0.114 * rgb[index + 2];
+    const contrast = clamp((luminance - mean) * (48 / deviation) + 128, 0, 255);
+    const ratio = luminance > 1 ? contrast / luminance : 1;
+    output[index] = (clamp(rgb[index] * ratio, 0, 255) / 255 - 0.5) / 0.5;
+    output[index + 1] = (clamp(rgb[index + 1] * ratio, 0, 255) / 255 - 0.5) / 0.5;
+    output[index + 2] = (clamp(rgb[index + 2] * ratio, 0, 255) / 255 - 0.5) / 0.5;
+  }
+  return output;
+}
+
+function rgbToTensor(rgb, width, height) {
+  const normalized = adaptiveNormalizeRgb(rgb);
+  const plane = width * height;
+  const tensorData = new Float32Array(plane * 3);
+  for (let index = 0; index < plane; index += 1) {
+    tensorData[index] = normalized[index * 3];
+    tensorData[plane + index] = normalized[index * 3 + 1];
+    tensorData[plane * 2 + index] = normalized[index * 3 + 2];
+  }
+  return tensorData;
+}
+
+function letterbox(image) {
+  const scale = Math.min(DETECTION_SIZE / image.width, DETECTION_SIZE / image.height);
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const resized = resizeRgb(image.data, image.width, image.height, width, height);
+  const canvas = new Uint8Array(DETECTION_SIZE * DETECTION_SIZE * 3);
+  canvas.fill(255);
+  const offsetX = Math.floor((DETECTION_SIZE - width) / 2);
+  const offsetY = Math.floor((DETECTION_SIZE - height) / 2);
+  for (let y = 0; y < height; y += 1) {
+    const from = y * width * 3;
+    const to = ((y + offsetY) * DETECTION_SIZE + offsetX) * 3;
+    canvas.set(resized.subarray(from, from + width * 3), to);
+  }
+  return { data: canvas, width, height, offsetX, offsetY, scale };
+}
+
+function connectedComponents(probabilities, width, height) {
+  const visited = new Uint8Array(width * height);
+  const boxes = [];
+  const queue = new Int32Array(width * height);
+  for (let start = 0; start < probabilities.length; start += 1) {
+    if (visited[start] || probabilities[start] < DETECTION_THRESHOLD) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    visited[start] = 1;
+    let minX = start % width;
+    let maxX = minX;
+    let minY = Math.floor(start / width);
+    let maxY = minY;
+    let area = 0;
+    while (head < tail) {
+      const current = queue[head++];
+      const x = current % width;
+      const y = Math.floor(current / width);
+      area += 1;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx; const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const next = ny * width + nx;
+          if (!visited[next] && probabilities[next] >= DETECTION_THRESHOLD) {
+            visited[next] = 1;
+            queue[tail++] = next;
+          }
+        }
+      }
+    }
+    if (area >= 8 && maxX - minX >= 2 && maxY - minY >= 2) {
+      boxes.push({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
+    }
+  }
+  return boxes;
+}
+
+function mapDetectionBox(box, image, letterboxed) {
+  const unclipX = box.width * 0.3;
+  const unclipY = box.height * 0.3;
+  const x = (box.x - unclipX - letterboxed.offsetX) / letterboxed.scale;
+  const y = (box.y - unclipY - letterboxed.offsetY) / letterboxed.scale;
+  const right = (box.x + box.width + unclipX - letterboxed.offsetX) / letterboxed.scale;
+  const bottom = (box.y + box.height + unclipY - letterboxed.offsetY) / letterboxed.scale;
+  const left = clamp(x, 0, image.width);
+  const top = clamp(y, 0, image.height);
+  return { x: left, y: top, width: clamp(right, left, image.width) - left, height: clamp(bottom, top, image.height) - top };
+}
+
+function cropRgb(image, box) {
+  const x0 = Math.max(0, Math.floor(box.x));
+  const y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(image.width, Math.ceil(box.x + box.width));
+  const y1 = Math.min(image.height, Math.ceil(box.y + box.height));
+  const width = Math.max(1, x1 - x0);
+  const height = Math.max(1, y1 - y0);
+  const output = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    const from = ((y + y0) * image.width + x0) * 3;
+    output.set(image.data.subarray(from, from + width * 3), y * width * 3);
+  }
+  return { data: output, width, height };
+}
+
+function decodeCtc(data, dims, dictionary) {
+  const steps = dims[1] || 0;
+  const classes = dims[2] || 0;
+  let text = "";
+  let previous = -1;
+  for (let step = 0; step < steps; step += 1) {
+    let best = 0;
+    let score = data[step * classes] || 0;
+    for (let cls = 1; cls < classes; cls += 1) {
+      const candidate = data[step * classes + cls] || 0;
+      if (candidate > score) { score = candidate; best = cls; }
+    }
+    if (best !== 0 && best !== previous) text += dictionary[best] || "";
+    previous = best;
+  }
+  return text;
+}
+
+async function createEngine() {
+  const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
+  const [detectionBuffer, recognitionBuffer, dictionaryBuffer] = await Promise.all(localFiles.map(localFileToArrayBuffer));
+  const [detection, recognition] = await Promise.all([
+    ort.InferenceSession.create(detectionBuffer),
+    ort.InferenceSession.create(recognitionBuffer),
+  ]);
+  const dictionary = readDictionary(dictionaryBuffer);
+  if (!dictionary.length) throw new Error("قاموس OCR فارغ");
+  return { detection, recognition, dictionary };
+}
+
+async function getEngine() {
   if (!servicePromise) {
-    servicePromise = (async () => {
-      const [{ PaddleOcrService }, localFiles] = await Promise.all([
-        Promise.resolve(require("ppu-paddle-ocr/mobile")),
-        Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes))),
-      ]);
-      const [detectionPath, recognitionPath, dictionaryPath] = localFiles;
-      const [detection, recognition, dictionary] = await Promise.all(localFiles.map(localFileToArrayBuffer));
-      const service = new PaddleOcrService({
-        model: {
-          // ppu-paddle-ocr's mobile loader accepts buffers; these buffers are
-          // read from the verified persistent local paths above, never asset://.
-          detection,
-          recognition,
-          charactersDictionary: dictionary,
-        },
-        session: { executionProviders: ["cpu"] },
-        detection: { maxSideLength: 1920 },
-        recognition: {
-          strategy: "per-box",
-          minimumConfidence: 0.15,
-          charactersDictionary: [],
-        },
-      });
-      void detectionPath;
-      void recognitionPath;
-      void dictionaryPath;
-      await service.initialize();
-      return service;
-    })().catch((error) => {
-      servicePromise = undefined;
-      throw error;
-    });
+    servicePromise = createEngine().catch((error) => { servicePromise = undefined; throw error; });
   }
   return servicePromise;
 }
 
+async function detectLines(engine, image) {
+  const boxed = letterbox(image);
+  const inputName = engine.detection.inputNames[0];
+  const outputName = engine.detection.outputNames[0];
+  if (!inputName || !outputName) throw new Error("نموذج الكشف لا يحتوي على أسماء مداخل أو مخارج");
+  const input = new ort.Tensor("float32", rgbToTensor(boxed.data, DETECTION_SIZE, DETECTION_SIZE), [1, 3, DETECTION_SIZE, DETECTION_SIZE]);
+  const outputs = await engine.detection.run({ [inputName]: input });
+  const output = outputs[outputName];
+  if (!output || output.dims.length < 4) throw new Error("خرج نموذج الكشف غير صالح");
+  const probabilityMap = output.data;
+  const outputHeight = output.dims[output.dims.length - 2];
+  const outputWidth = output.dims[output.dims.length - 1];
+  const boxes = connectedComponents(probabilityMap, outputWidth, outputHeight);
+  return boxes.map((box) => mapDetectionBox({
+    x: box.x * DETECTION_SIZE / outputWidth,
+    y: box.y * DETECTION_SIZE / outputHeight,
+    width: box.width * DETECTION_SIZE / outputWidth,
+    height: box.height * DETECTION_SIZE / outputHeight,
+  }, image, boxed));
+}
+
+async function recognizeCrop(engine, image, box) {
+  const crop = cropRgb(image, box);
+  const width = Math.max(16, Math.min(320, Math.ceil((crop.width * RECOGNITION_HEIGHT / crop.height) / 16) * 16));
+  const resized = resizeRgb(crop.data, crop.width, crop.height, width, RECOGNITION_HEIGHT);
+  const inputName = engine.recognition.inputNames[0];
+  const outputName = engine.recognition.outputNames[0];
+  const input = new ort.Tensor("float32", rgbToTensor(resized, width, RECOGNITION_HEIGHT), [1, 3, RECOGNITION_HEIGHT, width]);
+  const outputs = await engine.recognition.run({ [inputName]: input });
+  const output = outputs[outputName];
+  if (!output || output.dims.length !== 3) throw new Error("خرج نموذج التعرف غير صالح");
+  return decodeCtc(output.data, output.dims, engine.dictionary);
+}
+
 function normalizeDigits(value) {
-  return value
-    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
+  return value.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
 }
 
 function cleanForCsv(value) {
-  const digits = normalizeDigits(value);
-  return digits
-    .replace(/(?<=\d)[٫](?=\d)/g, ".")
-    .replace(/[|_~,،]/g, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
+  return normalizeDigits(value).replace(/(?<=\d)[٫،](?=\d)/g, ".").replace(/[|_~,،]/g, "").replace(/[ \t]+/g, " ").trim();
 }
 
-function sortArabicResults(results) {
-  const averageHeight = results.length
-    ? results.reduce((sum, item) => sum + item.box.height, 0) / results.length
-    : 0;
+function sortResults(results) {
+  const averageHeight = results.length ? results.reduce((sum, item) => sum + item.box.height, 0) / results.length : 0;
   const tolerance = Math.max(2, averageHeight * 0.6);
   const lines = [];
-
   for (const item of results) {
-    const top = item.box.y;
-    let line = lines.find((candidate) => Math.abs(candidate.top - top) <= tolerance);
-    if (!line) {
-      line = { top, items: [] };
-      lines.push(line);
-    }
+    let line = lines.find((candidate) => Math.abs(candidate.top - item.box.y) <= tolerance);
+    if (!line) { line = { top: item.box.y, items: [] }; lines.push(line); }
     line.items.push(item);
     line.top = line.items.reduce((sum, entry) => sum + entry.box.y, 0) / line.items.length;
   }
-
-  return lines
-    .sort((a, b) => a.top - b.top)
-    .map((line) => line.items
-      .sort((a, b) => b.box.x - a.box.x)
-      .map((item) => cleanForCsv(item.text))
-      .filter(Boolean)
-      .join(" "))
-    .filter(Boolean)
-    .join("\n");
+  return lines.sort((a, b) => a.top - b.top).map((line) => line.items.sort((a, b) => b.box.x - a.box.x).map((item) => cleanForCsv(item.text)).filter(Boolean).join(" ")).filter(Boolean).join("\n");
 }
 
 export async function recognizeArabicOCR(uri) {
   const localJpegUri = await prepareLocalJpeg(uri);
   try {
-    // The mobile API accepts ArrayBuffer/Canvas, not file:// strings.
-    const image = await uriToArrayBuffer(localJpegUri);
-    const result = await (await getService()).recognize(image, {
-      strategy: "per-box",
-      minimumConfidence: 0.15,
-      flatten: true,
-    });
-    return sortArabicResults(result.results || []);
+    const jpegBytes = new Uint8Array(await localFileToArrayBuffer(localJpegUri));
+    const decoded = jpeg.decode(jpegBytes, { useTArray: true });
+    const image = { width: decoded.width, height: decoded.height, data: new Uint8Array(decoded.data.length / 4 * 3) };
+    for (let source = 0, target = 0; source < decoded.data.length; source += 4, target += 3) {
+      image.data[target] = decoded.data[source];
+      image.data[target + 1] = decoded.data[source + 1];
+      image.data[target + 2] = decoded.data[source + 2];
+    }
+    const engine = await getEngine();
+    const boxes = await detectLines(engine, image);
+    const results = [];
+    for (const box of boxes) results.push({ box, text: await recognizeCrop(engine, image, box) });
+    return sortResults(results);
   } finally {
     await FileSystem.deleteAsync(localJpegUri, { idempotent: true });
   }
 }
 
 export async function destroyArabicOCR() {
-  if (servicePromise) {
-    const service = await servicePromise;
-    await service.destroy();
-    servicePromise = undefined;
-  }
+  servicePromise = undefined;
 }

@@ -1,33 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-function patchSkiaImageBridge() {
-  const mobilePlatformPath = path.join(
-    process.cwd(),
-    "node_modules",
-    "ppu-ocv",
-    "platform",
-    "mobile.js",
-  );
-  if (!fs.existsSync(mobilePlatformPath)) {
-    console.log("[patch-ort] ppu-ocv/platform/mobile.js not found; skipping Skia image bridge patch.");
-    return;
-  }
-
-  const source = fs.readFileSync(mobilePlatformPath, "utf8");
-  const original = "Skia.Data.fromBytes(new Uint8Array(source))";
-  const replacement = "Skia.Data.fromBytes(Uint8Array.from(new Uint8Array(source)))";
-  const patched = source.replaceAll(original, replacement);
-  if (patched !== source) {
-    fs.writeFileSync(mobilePlatformPath, patched);
-    console.log("[patch-ort] Patched Skia image decoding to pass an owned contiguous byte array.");
-  } else if (source.includes(replacement)) {
-    console.log("[patch-ort] Skia image bridge patch already applied.");
-  } else {
-    console.log("[patch-ort] Skia image decode call not found; no image bridge patch applied.");
-  }
-}
-
 const gradlePath = path.join(
   process.cwd(),
   "node_modules",
@@ -50,8 +23,6 @@ if (fs.existsSync(gradlePath)) {
 } else {
   console.log("[patch-ort] onnxruntime-react-native/android/build.gradle not found; skipping Gradle source patch.");
 }
-
-patchSkiaImageBridge();
 
 const gradlePropertiesPath = path.join(process.cwd(), "android", "gradle.properties");
 if (fs.existsSync(gradlePropertiesPath)) {
