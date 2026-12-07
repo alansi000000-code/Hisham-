@@ -113,6 +113,7 @@ const config: ExpoConfig = {
     "expo-asset",
     "expo-router",
     "expo-sharing",
+    "onnxruntime-react-native",
     [
       "expo-audio",
       {
