@@ -113,7 +113,6 @@ const config: ExpoConfig = {
     "expo-asset",
     "expo-router",
     "expo-sharing",
-    "./plugins/with-tesseract-assets.js",
     [
       "expo-audio",
       {
