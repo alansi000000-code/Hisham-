@@ -6,6 +6,7 @@ const DETECTION_MODEL = require("../../assets/models/det.onnx");
 const RECOGNITION_MODEL = require("../../assets/models/arabic_rec.onnx");
 const DICTIONARY_MODEL = require("../../assets/models/arabic_dict.txt");
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory}hishflow-models/`;
+const OCR_CACHE_DIRECTORY = `${FileSystem.cacheDirectory}hishflow-ocr/`;
 const MODEL_FILES = [
   { moduleId: DETECTION_MODEL, name: "det.onnx", minimumBytes: 1024 * 1024 },
   { moduleId: RECOGNITION_MODEL, name: "arabic_rec.onnx", minimumBytes: 1024 * 1024 },
@@ -48,6 +49,22 @@ async function localFileToArrayBuffer(uri) {
 
 async function uriToArrayBuffer(uri) {
   return localFileToArrayBuffer(uri);
+}
+
+async function prepareLocalJpeg(uri) {
+  await FileSystem.makeDirectoryAsync(OCR_CACHE_DIRECTORY, { intermediates: true });
+  const transformed = await ImageManipulator.manipulateAsync(
+    uri,
+    [{ resize: { width: 1280 } }],
+    { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG },
+  );
+  const targetUri = `${OCR_CACHE_DIRECTORY}input-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
+  await FileSystem.copyAsync({ from: transformed.uri, to: targetUri });
+  const info = await FileSystem.getInfoAsync(targetUri);
+  if (!info.exists || (info.size || 0) === 0) {
+    throw new Error("تعذر إنشاء ملف JPEG محلي صالح للصورة");
+  }
+  return targetUri;
 }
 
 async function getService() {
@@ -133,18 +150,19 @@ function sortArabicResults(results) {
 }
 
 export async function recognizeArabicOCR(uri) {
-  const prepared = await ImageManipulator.manipulateAsync(
-    uri,
-    [{ resize: { width: 1280 } }],
-    { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG },
-  );
-  const image = await uriToArrayBuffer(prepared.uri);
-  const result = await (await getService()).recognize(image, {
-    strategy: "per-box",
-    minimumConfidence: 0.15,
-    flatten: true,
-  });
-  return sortArabicResults(result.results || []);
+  const localJpegUri = await prepareLocalJpeg(uri);
+  try {
+    // The mobile API accepts ArrayBuffer/Canvas, not file:// strings.
+    const image = await uriToArrayBuffer(localJpegUri);
+    const result = await (await getService()).recognize(image, {
+      strategy: "per-box",
+      minimumConfidence: 0.15,
+      flatten: true,
+    });
+    return sortArabicResults(result.results || []);
+  } finally {
+    await FileSystem.deleteAsync(localJpegUri, { idempotent: true });
+  }
 }
 
 export async function destroyArabicOCR() {
