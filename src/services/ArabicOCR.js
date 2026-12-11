@@ -262,13 +262,28 @@ function nativeModelPath(uri) {
   return uri.replace(/^file:\/\//, "");
 }
 
+async function reportStatus(onStatus, message) {
+  onStatus(message);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+function createValidatedTensor(data, dims, label) {
+  const expectedLength = dims.reduce((product, dimension) => product * dimension, 1);
+  if (data.length !== expectedLength) {
+    throw new Error(`${label}: حجم البيانات ${data.length} لا يطابق الأبعاد المتوقعة ${expectedLength}`);
+  }
+  return new ort.Tensor("float32", data, dims);
+}
+
 async function createEngine(onStatus = () => {}) {
-  onStatus("[1] نسخ النماذج");
+  await reportStatus(onStatus, "[1] نسخ النماذج");
   const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
-  onStatus("[2] تحميل جلسة الكشف");
-  const detection = await ort.InferenceSession.create(nativeModelPath(localFiles[0]));
-  onStatus("[3] تحميل جلسة التعرف");
-  const recognition = await ort.InferenceSession.create(nativeModelPath(localFiles[1]));
+  const detectionBytes = new Uint8Array(await localFileToArrayBuffer(nativeModelPath(localFiles[0])));
+  const recognitionBytes = new Uint8Array(await localFileToArrayBuffer(nativeModelPath(localFiles[1])));
+  await reportStatus(onStatus, "[2] تحميل جلسة الكشف");
+  const detection = await ort.InferenceSession.create(detectionBytes, { executionProviders: ["cpu"] });
+  await reportStatus(onStatus, "[3] تحميل جلسة التعرف");
+  const recognition = await ort.InferenceSession.create(recognitionBytes, { executionProviders: ["cpu"] });
   const dictionaryBuffer = await localFileToArrayBuffer(localFiles[2]);
   const dictionary = readDictionary(dictionaryBuffer);
   if (!dictionary.length) throw new Error("قاموس OCR فارغ");
@@ -283,12 +298,13 @@ async function getEngine(onStatus = () => {}) {
 }
 
 async function detectLines(engine, image, onStatus = () => {}) {
-  onStatus("[5] تشغيل الكشف");
+  await reportStatus(onStatus, "[5] تشغيل الكشف");
   const boxed = letterbox(image);
   const inputName = engine.detection.inputNames[0];
   const outputName = engine.detection.outputNames[0];
   if (!inputName || !outputName) throw new Error("نموذج الكشف لا يحتوي على أسماء مداخل أو مخارج");
-  const input = new ort.Tensor("float32", rgbToTensor(boxed.data, DETECTION_SIZE, DETECTION_SIZE), [1, 3, DETECTION_SIZE, DETECTION_SIZE]);
+  const detectionData = rgbToTensor(boxed.data, DETECTION_SIZE, DETECTION_SIZE);
+  const input = createValidatedTensor(detectionData, [1, 3, DETECTION_SIZE, DETECTION_SIZE], "Tensor الكشف");
   const outputs = await engine.detection.run({ [inputName]: input });
   const output = outputs[outputName];
   if (!output || output.dims.length < 4) throw new Error("خرج نموذج الكشف غير صالح");
@@ -310,8 +326,9 @@ async function recognizeCrop(engine, image, box, onStatus = () => {}) {
   const resized = resizeRgb(crop.data, crop.width, crop.height, width, RECOGNITION_HEIGHT);
   const inputName = engine.recognition.inputNames[0];
   const outputName = engine.recognition.outputNames[0];
-  const input = new ort.Tensor("float32", rgbToTensor(resized, width, RECOGNITION_HEIGHT), [1, 3, RECOGNITION_HEIGHT, width]);
-  onStatus("[6] تشغيل التعرف");
+  const recognitionData = rgbToTensor(resized, width, RECOGNITION_HEIGHT);
+  const input = createValidatedTensor(recognitionData, [1, 3, RECOGNITION_HEIGHT, width], "Tensor التعرف");
+  await reportStatus(onStatus, "[6] تشغيل التعرف");
   const outputs = await engine.recognition.run({ [inputName]: input });
   const output = outputs[outputName];
   if (!output || output.dims.length !== 3) throw new Error("خرج نموذج التعرف غير صالح");
@@ -346,7 +363,7 @@ function sortResults(results) {
 export async function recognizeArabicOCR(uri, onStatus = () => {}) {
   const localJpegUri = await prepareLocalJpeg(uri);
   try {
-    onStatus("[4] فك تشفير الصورة");
+    await reportStatus(onStatus, "[4] فك تشفير الصورة");
     const jpegBytes = new Uint8Array(await localFileToArrayBuffer(localJpegUri));
     const decoded = jpeg.decode(jpegBytes, { useTArray: true });
     const image = { width: decoded.width, height: decoded.height, data: new Uint8Array(decoded.data.length / 4 * 3) };
