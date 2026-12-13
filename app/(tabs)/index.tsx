@@ -95,6 +95,22 @@ function Field({
   );
 }
 
+const OCR_DEBUG_FILE = `${FileSystem.documentDirectory}ocr_debug.txt`;
+
+async function logOcrStep(message: string) {
+  const { logStep } = await import("@/src/services/ArabicOCR");
+  await logStep(message);
+}
+
+async function showOcrLog() {
+  try {
+    const log = await FileSystem.readAsStringAsync(OCR_DEBUG_FILE, { encoding: FileSystem.EncodingType.UTF8 });
+    Alert.alert("سجل OCR", log.trim() || "السجل فارغ حاليًا");
+  } catch {
+    Alert.alert("سجل OCR", "لا يوجد سجل محفوظ بعد.");
+  }
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { colorScheme, setColorScheme } = useThemeContext();
@@ -163,7 +179,11 @@ export default function HomeScreen() {
       const sourceName = asset.fileName || `إشعار ${index + 1}`;
       setNotice(`نجهز لك المستند ${index + 1} من ${assets.length}: ${sourceName}`);
       try {
-        const result = await recognizeLocalText(asset.uri, sourceName, setOcrStatus);
+        await logOcrStep("IMAGE_READY");
+        const onOcrStatus = (message: string) => {
+          setOcrStatus(message);
+        };
+        const result = await recognizeLocalText(asset.uri, sourceName, onOcrStatus);
         engine = result.engine;
         nextRows.push(parseNotification(result.text, sourceName, `${Date.now()}-${index}`, adminSettings));
       } catch (error) {
@@ -185,6 +205,18 @@ export default function HomeScreen() {
     setLastEngine("تنظيم ذكي مع خصوصية مطمئنة");
     setNotice(`اكتمل ترتيب ${nextRows.length} مستندًا${unknownRows.length ? " · بعض المستندات تحتاج لمستك الأخيرة" : " · كل شيء جاهز للمراجعة"}`);
     setProcessing(false);
+  }
+
+  async function handleProcessPress() {
+    if (!assets.length || processing) return;
+    try {
+      await logOcrStep("BTN_CLICKED");
+      await processImages();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "تعذر بدء قراءة الصورة";
+      setProcessing(false);
+      Alert.alert("تعذر بدء القراءة", message);
+    }
   }
 
   function updateRow(id: string, field: keyof ParsedNotification, value: string) {
@@ -284,6 +316,10 @@ export default function HomeScreen() {
               <View style={styles.offlineDot} />
               <Text style={styles.offlineText}>بدون إنترنت</Text>
             </View>
+            <Pressable onPress={showOcrLog} style={[styles.logButton, isDark && styles.logButtonDark]} accessibilityRole="button" accessibilityLabel="عرض سجل OCR">
+              <MaterialCommunityIcons name="file-document-outline" size={15} color={isDark ? "#d8f4e9" : COLORS.tealDark} />
+              <Text style={[styles.logButtonText, isDark && styles.logButtonTextDark]}>عرض السجل</Text>
+            </Pressable>
             <Pressable onPress={() => setColorScheme(isDark ? "light" : "dark")} style={[styles.themeToggle, isDark && styles.themeToggleDark]} accessibilityRole="button" accessibilityLabel="تبديل الوضع الليلي">
               <MaterialCommunityIcons name={isDark ? "weather-sunny" : "moon-waning-crescent"} size={18} color={isDark ? "#ffe08a" : COLORS.tealDark} />
             </Pressable>
@@ -323,7 +359,7 @@ export default function HomeScreen() {
           <Text style={[styles.ocrStepText, isDark && styles.darkText]}>{ocrStatus}</Text>
           <View style={styles.actionRow}>
             <Pressable
-              onPress={processImages}
+              onPress={handleProcessPress}
               disabled={!assets.length || processing}
               style={({ pressed }) => [styles.primaryButton, (!assets.length || processing) && styles.disabled, pressed && styles.pressed]}
             >
@@ -464,6 +500,10 @@ const styles = StyleSheet.create({
   offlineBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 5, backgroundColor: COLORS.tealPale, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999 },
   offlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.teal },
   offlineText: { color: COLORS.tealDark, fontSize: 10, fontWeight: "800" },
+  logButton: { flexDirection: "row-reverse", alignItems: "center", gap: 4, backgroundColor: "#e4f1ec", paddingHorizontal: 8, paddingVertical: 7, borderRadius: 999 },
+  logButtonDark: { backgroundColor: "#273733" },
+  logButtonText: { color: COLORS.tealDark, fontSize: 10, fontWeight: "800" },
+  logButtonTextDark: { color: "#d8f4e9" },
   heroCard: { minHeight: 142, overflow: "hidden", backgroundColor: "#e8f5f0", borderRadius: 24, padding: 22, justifyContent: "center", shadowColor: "#6b9489", shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 2 },
   heroBackdrop: { position: "absolute", left: -8, bottom: -24, opacity: 0.78, transform: [{ rotate: "-8deg" }] },
   heroCopy: { zIndex: 1, maxWidth: "82%", alignSelf: "flex-end", alignItems: "flex-end" },

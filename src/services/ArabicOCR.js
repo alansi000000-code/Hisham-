@@ -19,6 +19,36 @@ const RECOGNITION_HEIGHT = 48;
 const DETECTION_THRESHOLD = 0.30;
 
 let servicePromise;
+let debugLogQueue = Promise.resolve();
+const OCR_DEBUG_FILE = `${FileSystem.documentDirectory}ocr_debug.txt`;
+
+/**
+ * Persist one OCR diagnostic step before the caller continues.
+ * The queue prevents concurrent OCR callbacks from overwriting each other.
+ */
+export async function logStep(message) {
+  const writeOperation = async () => {
+    try {
+      let previous = "";
+      try {
+        previous = await FileSystem.readAsStringAsync(OCR_DEBUG_FILE, { encoding: FileSystem.EncodingType.UTF8 });
+      } catch {
+        previous = "";
+      }
+      const timestamp = new Date().toISOString();
+      await FileSystem.writeAsStringAsync(
+        OCR_DEBUG_FILE,
+        `${previous}${timestamp} ${message}\n`,
+        { encoding: FileSystem.EncodingType.UTF8 },
+      );
+    } catch {
+      // Diagnostics must never interrupt or crash the OCR flow.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  };
+  debugLogQueue = debugLogQueue.then(writeOperation, writeOperation);
+  await debugLogQueue;
+}
 
 function base64ToArrayBuffer(value) {
   const binary = globalThis.atob(value);
@@ -264,6 +294,14 @@ function nativeModelPath(uri) {
 
 async function reportStatus(onStatus, message) {
   onStatus(message);
+  const debugStep = {
+    "[1] نسخ النماذج": "MODELS_COPIED",
+    "[2] تحميل جلسة الكشف": "DET_LOADED",
+    "[3] تحميل جلسة التعرف": "REC_LOADED",
+    "[5] تشغيل الكشف": "DET_RUN",
+    "[6] تشغيل التعرف": "REC_RUN",
+  }[message];
+  if (debugStep) await logStep(debugStep);
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
