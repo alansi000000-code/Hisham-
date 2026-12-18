@@ -6,9 +6,12 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build_android:
-    name: Build Android APK
+    name: Build standalone Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -26,10 +29,49 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.1.12297006"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Start EAS Android build
-        run: npx eas-cli@latest build --platform android --profile preview --non-interactive --no-wait
+      - name: Generate Android project
         env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CI: '1'
+          NODE_ENV: production
+        run: npx expo prebuild --platform android --clean --non-interactive
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          CI: '1'
+          NODE_ENV: production
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --max-workers=2
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hisham-preview-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
