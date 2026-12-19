@@ -321,13 +321,15 @@ async function createEngine(onStatus = () => {}) {
   await logStep("BEFORE_ORT_REQUIRE");
   let ort;
   try {
-    ort = require("onnxruntime-react-native");
+    const rawOrt = require("onnxruntime-react-native");
+    ort = rawOrt?.InferenceSession ? rawOrt : rawOrt?.default;
+    await logStep("ORT_KEYS:" + Object.keys(ort || {}).join(","));
+    if (!ort?.InferenceSession) throw new Error("ONNX InferenceSession missing");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await logStep(`ORT_REQUIRE_ERROR: ${message}`);
     throw error;
   }
-  await logStep("AFTER_ORT_REQUIRE_KEYS:" + Object.keys(ort || {}).join(","));
   await reportStatus(onStatus, "[2] تحميل جلسة الكشف");
   let detection;
   try {
@@ -349,7 +351,7 @@ async function createEngine(onStatus = () => {}) {
   const dictionaryBuffer = await localFileToArrayBuffer(localFiles[2]);
   const dictionary = readDictionary(dictionaryBuffer);
   if (!dictionary.length) throw new Error("قاموس OCR فارغ");
-  return { detection, recognition, dictionary };
+  return { ort, detection, recognition, dictionary };
 }
 
 async function getEngine(onStatus = () => {}) {
