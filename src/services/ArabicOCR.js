@@ -1,7 +1,6 @@
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
-import * as ort from "onnxruntime-react-native";
 import jpeg from "jpeg-js";
 
 const DETECTION_MODEL = require("../../assets/models/det.onnx");
@@ -295,6 +294,7 @@ function nativeModelPath(uri) {
 async function reportStatus(onStatus, message) {
   onStatus(message);
   const debugStep = {
+    "STEP_0: بدء معالجة الصورة": "STEP_0",
     "[1] نسخ النماذج": "MODELS_COPIED",
     "[2] تحميل جلسة الكشف": "DET_LOADED",
     "[3] تحميل جلسة التعرف": "REC_LOADED",
@@ -314,14 +314,15 @@ function createValidatedTensor(data, dims, label) {
 }
 
 async function createEngine(onStatus = () => {}) {
+  const ort = require("onnxruntime-react-native");
   await reportStatus(onStatus, "[1] نسخ النماذج");
   const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
-  const detectionBytes = new Uint8Array(await localFileToArrayBuffer(nativeModelPath(localFiles[0])));
-  const recognitionBytes = new Uint8Array(await localFileToArrayBuffer(nativeModelPath(localFiles[1])));
+  const detPath = nativeModelPath(localFiles[0]);
+  const recPath = nativeModelPath(localFiles[1]);
   await reportStatus(onStatus, "[2] تحميل جلسة الكشف");
-  const detection = await ort.InferenceSession.create(detectionBytes, { executionProviders: ["cpu"] });
+  const detection = await ort.InferenceSession.create(detPath, { executionProviders: ["cpu"] });
   await reportStatus(onStatus, "[3] تحميل جلسة التعرف");
-  const recognition = await ort.InferenceSession.create(recognitionBytes, { executionProviders: ["cpu"] });
+  const recognition = await ort.InferenceSession.create(recPath, { executionProviders: ["cpu"] });
   const dictionaryBuffer = await localFileToArrayBuffer(localFiles[2]);
   const dictionary = readDictionary(dictionaryBuffer);
   if (!dictionary.length) throw new Error("قاموس OCR فارغ");
@@ -399,6 +400,7 @@ function sortResults(results) {
  * @param {(stepMessage: string) => void} [onStatus]
  */
 export async function recognizeArabicOCR(uri, onStatus = () => {}) {
+  await reportStatus(onStatus, "STEP_0: بدء معالجة الصورة");
   const localJpegUri = await prepareLocalJpeg(uri);
   try {
     await reportStatus(onStatus, "[4] فك تشفير الصورة");

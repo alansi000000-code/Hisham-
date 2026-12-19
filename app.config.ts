@@ -90,7 +90,7 @@ const config: ExpoConfig & { newArchEnabled?: boolean } = {
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
-    permissions: ["POST_NOTIFICATIONS"],
+    permissions: ["POST_NOTIFICATIONS", "CAMERA", "READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE"],
     intentFilters: [
       {
         action: "VIEW",
@@ -112,6 +112,7 @@ const config: ExpoConfig & { newArchEnabled?: boolean } = {
   },
   plugins: [
     "expo-asset",
+    "expo-image-picker",
     "expo-router",
     "expo-sharing",
     "onnxruntime-react-native",
@@ -150,6 +151,7 @@ const config: ExpoConfig & { newArchEnabled?: boolean } = {
           packagingOptions: {
             pickFirst: ["**/libc++_shared.so"],
           },
+          extraProguardRules: "-keep class ai.onnxruntime.** { *; }\n-keep class com.microsoft.onnxruntime.** { *; }",
         },
       },
     ],
