@@ -314,7 +314,14 @@ function createValidatedTensor(data, dims, label) {
 }
 
 async function createEngine(onStatus = () => {}) {
-  const ort = require("onnxruntime-react-native");
+  let ort;
+  try {
+    ort = require("onnxruntime-react-native");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logStep(`ORT_REQUIRE_ERROR: ${message}`);
+    throw error;
+  }
   await reportStatus(onStatus, "[1] نسخ النماذج");
   const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
   const detPath = nativeModelPath(localFiles[0]);
