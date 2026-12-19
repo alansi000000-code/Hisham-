@@ -161,7 +161,7 @@ function adaptiveNormalizeRgb(rgb) {
   const mean = sum / Math.max(1, pixels);
   const deviation = Math.sqrt(Math.max(1, sumSquares / Math.max(1, pixels) - mean * mean));
   const output = new Float32Array(rgb.length);
-  for (let index = 0; index < rgb.length; index += 1) {
+  for (let index = 0; index < rgb.length; index += 3) {
     const luminance = 0.299 * rgb[index] + 0.587 * rgb[index + 1] + 0.114 * rgb[index + 2];
     const contrast = clamp((luminance - mean) * (48 / deviation) + 128, 0, 255);
     const ratio = luminance > 1 ? contrast / luminance : 1;
@@ -404,12 +404,18 @@ export async function recognizeArabicOCR(uri, onStatus = () => {}) {
     await reportStatus(onStatus, "[4] فك تشفير الصورة");
     const jpegBytes = new Uint8Array(await localFileToArrayBuffer(localJpegUri));
     const decoded = jpeg.decode(jpegBytes, { useTArray: true });
-    const image = { width: decoded.width, height: decoded.height, data: new Uint8Array(decoded.data.length / 4 * 3) };
-    for (let source = 0, target = 0; source < decoded.data.length; source += 4, target += 3) {
-      image.data[target] = decoded.data[source];
-      image.data[target + 1] = decoded.data[source + 1];
-      image.data[target + 2] = decoded.data[source + 2];
+    const pixelCount = decoded.width * decoded.height;
+    const expectedRgbaLength = pixelCount * 4;
+    if (!decoded.width || !decoded.height || decoded.data.length !== expectedRgbaLength) {
+      throw new Error("بيانات JPEG المفكوكة غير صالحة أو لا تحتوي على 4 قنوات RGBA");
     }
+    const rgb = new Uint8Array(pixelCount * 3);
+    for (let source = 0, target = 0; source < expectedRgbaLength; source += 4, target += 3) {
+      rgb[target] = decoded.data[source];
+      rgb[target + 1] = decoded.data[source + 1];
+      rgb[target + 2] = decoded.data[source + 2];
+    }
+    const image = { width: decoded.width, height: decoded.height, data: rgb };
     const engine = await getEngine(onStatus);
     const boxes = await detectLines(engine, image, onStatus);
     const results = [];
