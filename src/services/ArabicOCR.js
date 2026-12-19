@@ -314,6 +314,11 @@ function createValidatedTensor(data, dims, label) {
 }
 
 async function createEngine(onStatus = () => {}) {
+  await reportStatus(onStatus, "[1] نسخ النماذج");
+  const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
+  const detPath = nativeModelPath(localFiles[0]);
+  const recPath = nativeModelPath(localFiles[1]);
+  await logStep("BEFORE_ORT_REQUIRE");
   let ort;
   try {
     ort = require("onnxruntime-react-native");
@@ -322,14 +327,25 @@ async function createEngine(onStatus = () => {}) {
     await logStep(`ORT_REQUIRE_ERROR: ${message}`);
     throw error;
   }
-  await reportStatus(onStatus, "[1] نسخ النماذج");
-  const localFiles = await Promise.all(MODEL_FILES.map(({ moduleId, name, minimumBytes }) => ensureLocalAsset(moduleId, name, minimumBytes)));
-  const detPath = nativeModelPath(localFiles[0]);
-  const recPath = nativeModelPath(localFiles[1]);
+  await logStep("AFTER_ORT_REQUIRE_KEYS:" + Object.keys(ort || {}).join(","));
   await reportStatus(onStatus, "[2] تحميل جلسة الكشف");
-  const detection = await ort.InferenceSession.create(detPath, { executionProviders: ["cpu"] });
+  let detection;
+  try {
+    detection = await ort.InferenceSession.create(detPath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logStep(`DET_CREATE_ERROR: ${message}`);
+    detection = await ort.InferenceSession.create(localFiles[0]);
+  }
   await reportStatus(onStatus, "[3] تحميل جلسة التعرف");
-  const recognition = await ort.InferenceSession.create(recPath, { executionProviders: ["cpu"] });
+  let recognition;
+  try {
+    recognition = await ort.InferenceSession.create(recPath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logStep(`REC_CREATE_ERROR: ${message}`);
+    recognition = await ort.InferenceSession.create(localFiles[1]);
+  }
   const dictionaryBuffer = await localFileToArrayBuffer(localFiles[2]);
   const dictionary = readDictionary(dictionaryBuffer);
   if (!dictionary.length) throw new Error("قاموس OCR فارغ");
