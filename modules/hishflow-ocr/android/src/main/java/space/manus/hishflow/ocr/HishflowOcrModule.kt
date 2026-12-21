@@ -93,7 +93,7 @@ class HishflowOcrModule : Module() {
         val mapSize = height * width
         if (height <= 0 || width <= 0 || output.size < mapSize) throw IllegalStateException("خريطة الكشف فارغة")
         val offset = output.size - mapSize
-        val boxes = connectedComponents(output, offset, width, height, 0.35f)
+        val boxes = connectedComponents(output, offset, width, height, 0.20f)
         return boxes.map { box ->
           val x0 = box.x * detectionSize / width
           val y0 = box.y * detectionSize / height
@@ -123,7 +123,8 @@ class HishflowOcrModule : Module() {
     val bottom = ceil((box.y + box.height).toDouble()).toInt().coerceIn(top + 1, source.height)
     val crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
     val targetHeight = 48
-    val targetWidth = max(16, min(640, ceil(crop.width * targetHeight.toDouble() / crop.height / 16.0).toInt() * 16))
+    val naturalWidth = (crop.width * targetHeight.toDouble() / crop.height).roundToInt()
+    val targetWidth = max(16, min(640, (naturalWidth / 16.0).roundToInt() * 16))
     val resized = Bitmap.createScaledBitmap(crop, targetWidth, targetHeight, true)
     if (resized !== crop) crop.recycle()
     val inputData = bitmapToChw(resized, targetWidth, targetHeight)
@@ -207,9 +208,9 @@ class HishflowOcrModule : Module() {
           }
         }
       }
-      if (area >= 8 && maxX - minX + 1 >= 4 && maxY - minY + 1 >= 4) {
-        val expandX = (maxX - minX + 1) * 0.08f
-        val expandY = (maxY - minY + 1) * 0.15f
+      if (area >= 8 && maxX - minX + 1 >= 3 && maxY - minY + 1 >= 3) {
+        val expandX = (maxX - minX + 1) * 0.18f
+        val expandY = (maxY - minY + 1) * 0.25f
         boxes.add(Box(minX - expandX, minY - expandY, (maxX - minX + 1) + expandX * 2, (maxY - minY + 1) + expandY * 2))
       }
     }
@@ -258,6 +259,12 @@ class HishflowOcrModule : Module() {
     val output = StringBuilder(value.length)
     var index = 0
     while (index < value.length) {
+      if (isNumericCharacter(value[index])) {
+        val start = index
+        while (index < value.length && isNumericCharacter(value[index])) index++
+        output.append(value.substring(start, index))
+        continue
+      }
       if (!isArabicLetterOrMark(value[index])) {
         output.append(value[index++])
         continue
@@ -267,5 +274,11 @@ class HishflowOcrModule : Module() {
       output.append(value.substring(start, index).reversed())
     }
     return output.toString()
+  }
+
+  private fun isNumericCharacter(character: Char): Boolean {
+    return character in '0'..'9' || character in '\u0660'..'\u0669' ||
+      character in '\u06f0'..'\u06f9' || character == '.' || character == '٫' ||
+      character == ',' || character == '،'
   }
 }
