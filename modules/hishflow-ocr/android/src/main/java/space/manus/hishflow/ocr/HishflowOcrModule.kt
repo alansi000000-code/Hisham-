@@ -13,6 +13,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.charset.StandardCharsets
+import java.text.Normalizer
 import java.util.ArrayDeque
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -21,6 +22,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 class HishflowOcrModule : Module() {
+  private val detectionSize = 960
+
   override fun definition() = ModuleDefinition {
     Name("HishflowOcr")
 
@@ -73,11 +76,11 @@ class HishflowOcrModule : Module() {
   }
 
   private fun detectLines(environment: OrtEnvironment, session: OrtSession, source: Bitmap): List<Box> {
-    val letterboxed = makeLetterbox(source, 640)
-    val inputData = bitmapToChw(letterboxed.bitmap, 640, 640)
+    val letterboxed = makeLetterbox(source, detectionSize)
+    val inputData = bitmapToChw(letterboxed.bitmap, detectionSize, detectionSize)
     val inputName = session.inputNames.first()
     val outputName = session.outputNames.first()
-    OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, 640, 640)).use { input ->
+    OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, detectionSize.toLong(), detectionSize.toLong())).use { input ->
       session.run(mapOf(inputName to input)).use { result ->
         val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
         val tensor = rawValue as? OnnxTensor
@@ -90,12 +93,12 @@ class HishflowOcrModule : Module() {
         val mapSize = height * width
         if (height <= 0 || width <= 0 || output.size < mapSize) throw IllegalStateException("خريطة الكشف فارغة")
         val offset = output.size - mapSize
-        val boxes = connectedComponents(output, offset, width, height, 0.30f)
+        val boxes = connectedComponents(output, offset, width, height, 0.35f)
         return boxes.map { box ->
-          val x0 = box.x * 640f / width
-          val y0 = box.y * 640f / height
-          val x1 = (box.x + box.width) * 640f / width
-          val y1 = (box.y + box.height) * 640f / height
+          val x0 = box.x * detectionSize / width
+          val y0 = box.y * detectionSize / height
+          val x1 = (box.x + box.width) * detectionSize / width
+          val y1 = (box.y + box.height) * detectionSize / height
           Box(
             ((x0 - letterboxed.offsetX) / letterboxed.scale).coerceIn(0f, source.width.toFloat()),
             ((y0 - letterboxed.offsetY) / letterboxed.scale).coerceIn(0f, source.height.toFloat()),
@@ -120,7 +123,7 @@ class HishflowOcrModule : Module() {
     val bottom = ceil((box.y + box.height).toDouble()).toInt().coerceIn(top + 1, source.height)
     val crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
     val targetHeight = 48
-    val targetWidth = max(16, min(320, ceil(crop.width * targetHeight.toDouble() / crop.height / 16.0).toInt() * 16))
+    val targetWidth = max(16, min(640, ceil(crop.width * targetHeight.toDouble() / crop.height / 16.0).toInt() * 16))
     val resized = Bitmap.createScaledBitmap(crop, targetWidth, targetHeight, true)
     if (resized !== crop) crop.recycle()
     val inputData = bitmapToChw(resized, targetWidth, targetHeight)
@@ -204,9 +207,9 @@ class HishflowOcrModule : Module() {
           }
         }
       }
-      if (area >= 8 && maxX - minX >= 2 && maxY - minY >= 2) {
-        val expandX = (maxX - minX + 1) * 0.25f
-        val expandY = (maxY - minY + 1) * 0.25f
+      if (area >= 8 && maxX - minX + 1 >= 4 && maxY - minY + 1 >= 4) {
+        val expandX = (maxX - minX + 1) * 0.08f
+        val expandY = (maxY - minY + 1) * 0.15f
         boxes.add(Box(minX - expandX, minY - expandY, (maxX - minX + 1) + expandX * 2, (maxY - minY + 1) + expandY * 2))
       }
     }
@@ -221,11 +224,9 @@ class HishflowOcrModule : Module() {
     val timeSteps = if (classAxisIsSecond) d2 else d1
     val numClasses = if (classAxisIsSecond) d1 else d2
     if (numClasses <= 0 || timeSteps <= 0) throw IllegalStateException("خرج التعرف فارغ")
-    val alignedDictionary = when {
-      dictionary.size == numClasses -> dictionary
-      dictionary.size > numClasses -> dictionary.take(numClasses)
-      else -> dictionary + List(numClasses - dictionary.size) { "" }
-    }
+    val alignedDictionary = MutableList(numClasses) { "" }
+    for (index in 1 until min(dictionary.size, numClasses)) alignedDictionary[index] = dictionary[index]
+    if (numClasses > 1) alignedDictionary[numClasses - 1] = " "
     val text = StringBuilder()
     var previous = -1
     for (step in 0 until timeSteps) {
@@ -241,6 +242,30 @@ class HishflowOcrModule : Module() {
       if (best != 0 && best != previous) text.append(alignedDictionary.getOrElse(best) { "" })
       previous = best
     }
-    return text.toString()
+    val normalized = Normalizer.normalize(text.toString(), Normalizer.Form.NFKC)
+    return rtlVisualToLogical(normalized)
+  }
+
+  private fun isArabicLetterOrMark(character: Char): Boolean {
+    return character in '\u0600'..'\u06ff' ||
+      character in '\u0750'..'\u077f' ||
+      character in '\u08a0'..'\u08ff' ||
+      character in '\ufb50'..'\ufdff' ||
+      character in '\ufe70'..'\ufeff'
+  }
+
+  private fun rtlVisualToLogical(value: String): String {
+    val output = StringBuilder(value.length)
+    var index = 0
+    while (index < value.length) {
+      if (!isArabicLetterOrMark(value[index])) {
+        output.append(value[index++])
+        continue
+      }
+      val start = index
+      while (index < value.length && isArabicLetterOrMark(value[index])) index++
+      output.append(value.substring(start, index).reversed())
+    }
+    return output.toString()
   }
 }

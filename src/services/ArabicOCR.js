@@ -20,10 +20,12 @@ export async function logStep(message) {
   const writeOperation = async () => {
     try {
       let previous = "";
-      try {
-        previous = await FileSystem.readAsStringAsync(OCR_DEBUG_FILE, { encoding: FileSystem.EncodingType.UTF8 });
-      } catch {
-        previous = "";
+      if (message !== "STEP_0") {
+        try {
+          previous = await FileSystem.readAsStringAsync(OCR_DEBUG_FILE, { encoding: FileSystem.EncodingType.UTF8 });
+        } catch {
+          previous = "";
+        }
       }
       await FileSystem.writeAsStringAsync(
         OCR_DEBUG_FILE,
@@ -86,31 +88,40 @@ function cleanForCsv(value) {
     .replace(/(?<=\d)[٫،](?=\d)/g, ".")
     .replace(/[|_~,،]/g, "")
     .replace(/[ \t]+/g, " ")
+    .replace(/الاحمالي|الإحمالى/g, "الإجمالي")
+    .replace(/الصافى/g, "الصافي")
+    .replace(/المبلع/g, "المبلغ")
+    .replace(/التاربح/g, "التاريخ")
     .trim();
 }
 
 function sortResults(results) {
-  const averageHeight = results.length
-    ? results.reduce((sum, item) => sum + item.box.height, 0) / results.length
-    : 0;
-  const tolerance = Math.max(2, averageHeight * 0.6);
   const lines = [];
   for (const item of results) {
-    let line = lines.find((candidate) => Math.abs(candidate.top - item.box.y) <= tolerance);
+    const centerY = item.box.y + item.box.height / 2;
+    let line = lines.find((candidate) => Math.abs(candidate.centerY - centerY) <= Math.max(2, candidate.height * 0.55));
     if (!line) {
-      line = { top: item.box.y, items: [] };
+      line = { centerY, height: item.box.height, items: [] };
       lines.push(line);
     }
     line.items.push(item);
-    line.top = line.items.reduce((sum, entry) => sum + entry.box.y, 0) / line.items.length;
+    line.centerY = line.items.reduce((sum, entry) => sum + entry.box.y + entry.box.height / 2, 0) / line.items.length;
+    line.height = line.items.reduce((sum, entry) => sum + entry.box.height, 0) / line.items.length;
   }
   return lines
-    .sort((a, b) => a.top - b.top)
-    .map((line) => line.items
-      .sort((a, b) => b.box.x - a.box.x)
-      .map((item) => cleanForCsv(item.text))
-      .filter(Boolean)
-      .join(" "))
+    .sort((a, b) => a.centerY - b.centerY)
+    .map((line) => {
+      const ordered = line.items.sort((a, b) => (b.box.x + b.box.width) - (a.box.x + a.box.width));
+      return ordered
+        .map((item, index) => {
+          if (index === 0) return cleanForCsv(item.text);
+          const previous = ordered[index - 1];
+          const gap = previous.box.x - (item.box.x + item.box.width);
+          const separator = gap > 2.2 * Math.max(previous.box.height, item.box.height) ? "\t" : " ";
+          return `${separator}${cleanForCsv(item.text)}`;
+        })
+        .join("");
+    })
     .filter(Boolean)
     .join("\n");
 }
