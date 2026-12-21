@@ -76,10 +76,12 @@ class HishflowOcrModule : Module() {
     val letterboxed = makeLetterbox(source, 640)
     val inputData = bitmapToChw(letterboxed.bitmap, 640, 640)
     val inputName = session.inputNames.first()
+    val outputName = session.outputNames.first()
     OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, 640, 640)).use { input ->
       session.run(mapOf(inputName to input)).use { result ->
-        val tensor = result.get(0).value as? OnnxTensor
-          ?: throw IllegalStateException("خرج الكشف ليس Tensor")
+        val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
+        val tensor = rawValue as? OnnxTensor
+          ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
         val output = readTensor(tensor)
         val dims = tensor.info.shape
         if (dims.size < 2) throw IllegalStateException("أبعاد خرج الكشف غير صالحة")
@@ -123,10 +125,12 @@ class HishflowOcrModule : Module() {
     if (resized !== crop) crop.recycle()
     val inputData = bitmapToChw(resized, targetWidth, targetHeight)
     val inputName = session.inputNames.first()
+    val outputName = session.outputNames.first()
     OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())).use { input ->
       session.run(mapOf(inputName to input)).use { result ->
-        val tensor = result.get(0).value as? OnnxTensor
-          ?: throw IllegalStateException("خرج التعرف ليس Tensor")
+        val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
+        val tensor = rawValue as? OnnxTensor
+          ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
         val output = readTensor(tensor)
         return decodeCtc(output, tensor.info.shape, dictionary)
       }
@@ -163,6 +167,7 @@ class HishflowOcrModule : Module() {
 
   private fun readTensor(tensor: OnnxTensor): FloatArray {
     val buffer = tensor.floatBuffer
+    buffer.rewind()
     val data = FloatArray(buffer.remaining())
     buffer.get(data)
     return data
