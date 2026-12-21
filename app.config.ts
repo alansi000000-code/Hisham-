@@ -115,7 +115,6 @@ const config: ExpoConfig & { newArchEnabled?: boolean } = {
     "expo-image-picker",
     "expo-router",
     "expo-sharing",
-    "onnxruntime-react-native",
     "./plugins/with-gradle-memory.js",
     [
       "expo-audio",
@@ -151,7 +150,7 @@ const config: ExpoConfig & { newArchEnabled?: boolean } = {
           packagingOptions: {
             pickFirst: ["**/libc++_shared.so"],
           },
-          extraProguardRules: "-keep class ai.onnxruntime.** { *; }\n-keep class com.microsoft.onnxruntime.** { *; }",
+          extraProguardRules: "-keep class ai.onnxruntime.** { *; }",
         },
       },
     ],

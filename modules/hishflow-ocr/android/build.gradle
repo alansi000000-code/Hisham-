@@ -1,0 +1,20 @@
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+group = 'space.manus.hishflow.ocr'
+version = '1.0.0'
+
+android {
+  namespace "space.manus.hishflow.ocr"
+  compileSdkVersion 34
+
+  defaultConfig {
+    minSdkVersion 24
+    targetSdkVersion 34
+  }
+}
+
+dependencies {
+  implementation project(':expo-modules-core')
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+}

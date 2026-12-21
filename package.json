@@ -16,8 +16,7 @@
     "db:push": "drizzle-kit generate && drizzle-kit migrate",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "qr": "node scripts/generate_qr.mjs",
-    "postinstall": "node scripts/patch-ort.js"
+    "qr": "node scripts/generate_qr.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~57.0.16",
@@ -46,6 +45,7 @@
     "expo-image": "~57.0.5",
     "expo-image-manipulator": "~57.0.21",
     "expo-image-picker": "^57.0.20",
+    "hishflow-ocr": "file:./modules/hishflow-ocr",
     "expo-keep-awake": "~57.0.2",
     "expo-linking": "~57.0.10",
     "expo-notifications": "~57.0.20",
@@ -60,10 +60,8 @@
     "expo-web-browser": "~57.0.3",
     "express": "^4.22.1",
     "jose": "6.1.0",
-    "jpeg-js": "^0.4.4",
     "mysql2": "^3.16.0",
     "nativewind": "^4.2.1",
-    "onnxruntime-react-native": "^1.24.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
