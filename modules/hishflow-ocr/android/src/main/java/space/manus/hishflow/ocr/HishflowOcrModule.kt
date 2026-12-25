@@ -68,13 +68,14 @@ class HishflowOcrModule : Module() {
     }
   }
 
-  private fun readDictionary(path: String): List<String> {
+    private fun readDictionary(path: String): List<String> {
     val lines = File(cleanPath(path)).readBytes().toString(StandardCharsets.UTF_8)
       .split("\\r?\\n".toRegex())
       .map { it.trimEnd('\r') }
       .filter { it.isNotEmpty() }
-    return listOf("") + lines
+    return listOf("") + lines + listOf(" ")
   }
+
 
   private fun detectLines(environment: OrtEnvironment, session: OrtSession, source: Bitmap): List<Box> {
     val letterboxed = makeLetterbox(source, detectionSize)
@@ -275,6 +276,7 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
     for (index in 1 until min(dictionary.size, numClasses)) alignedDictionary[index] = dictionary[index]
     val text = StringBuilder()
     var previous = -1
+    var blankSteps = 0
     for (step in 0 until timeSteps) {
       var best = 0
       var score = Float.NEGATIVE_INFINITY
@@ -285,9 +287,20 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
           best = cls
         }
       }
-      if (best != 0 && best != previous) text.append(alignedDictionary.getOrElse(best) { "" })
+      if (best == 0) {
+        blankSteps++
+      } else {
+        if (blankSteps >= 3 && text.isNotEmpty() && text.last() != ' ') {
+          text.append(' ')
+        }
+        blankSteps = 0
+        if (best != previous) {
+          text.append(alignedDictionary.getOrElse(best) { "" })
+        }
+      }
       previous = best
     }
+    
     val normalized = Normalizer.normalize(text.toString(), Normalizer.Form.NFKC)
     return rtlVisualToLogical(normalized)
   }
