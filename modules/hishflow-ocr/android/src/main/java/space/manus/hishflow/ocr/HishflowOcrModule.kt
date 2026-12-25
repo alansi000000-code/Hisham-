@@ -301,7 +301,7 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
   }
 
   private fun rtlVisualToLogical(value: String): String {
-    return value.split(" ", ignoreCase = false, limit = -1).joinToString(" ") { word ->
+    return value.split(" ").joinToString(" ") { word ->
       reverseArabicLettersInWord(word)
     }
   }
