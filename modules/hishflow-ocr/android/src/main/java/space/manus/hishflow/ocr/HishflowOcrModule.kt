@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
 
 class HishflowOcrModule : Module() {
   private val detectionSize = 960
+  private val ocrLock = Any()
 
   override fun definition() = ModuleDefinition {
     Name("HishflowOcr")
@@ -80,8 +81,9 @@ class HishflowOcrModule : Module() {
     val inputData = bitmapToChw(letterboxed.bitmap, detectionSize, detectionSize)
     val inputName = session.inputNames.first()
     val outputName = session.outputNames.first()
-    OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, detectionSize.toLong(), detectionSize.toLong())).use { input ->
-      session.run(mapOf(inputName to input)).use { result ->
+    synchronized(ocrLock) {
+      OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, detectionSize.toLong(), detectionSize.toLong())).use { input ->
+        session.run(mapOf(inputName to input)).use { result ->
         val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
         val tensor = rawValue as? OnnxTensor
           ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
@@ -93,7 +95,7 @@ class HishflowOcrModule : Module() {
         val mapSize = height * width
         if (height <= 0 || width <= 0 || output.size < mapSize) throw IllegalStateException("خريطة الكشف فارغة")
         val offset = output.size - mapSize
-        val boxes = connectedComponents(output, offset, width, height, 0.22f)
+        val boxes = connectedComponents(output, offset, width, height, 0.20f)
         val mappedBoxes = boxes.map { box ->
           val x0 = box.x * detectionSize / width
           val y0 = box.y * detectionSize / height
@@ -106,7 +108,8 @@ class HishflowOcrModule : Module() {
             ((y1 - y0) / letterboxed.scale).coerceIn(1f, source.height.toFloat()),
           )
         }
-        return mergeWordBoxes(mappedBoxes)
+          return mergeWordBoxes(mappedBoxes)
+        }
       }
     }
   }
@@ -123,41 +126,29 @@ class HishflowOcrModule : Module() {
     val right = ceil((box.x + box.width).toDouble()).toInt().coerceIn(left + 1, source.width)
     val bottom = ceil((box.y + box.height).toDouble()).toInt().coerceIn(top + 1, source.height)
     val crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
-    val enhanced = isolateText(crop)
-    crop.recycle()
     val targetHeight = 48
-    val naturalWidth = (enhanced.width * targetHeight.toDouble() / enhanced.height).roundToInt()
+    val naturalWidth = (crop.width * targetHeight.toDouble() / crop.height).roundToInt()
     val targetWidth = max(16, min(640, (naturalWidth / 16.0).roundToInt() * 16))
-    val resized = Bitmap.createScaledBitmap(enhanced, targetWidth, targetHeight, true)
-    if (resized !== enhanced) enhanced.recycle()
+    val resized = Bitmap.createScaledBitmap(crop, targetWidth, targetHeight, true)
+    if (resized !== crop) crop.recycle()
     val inputData = bitmapToChw(resized, targetWidth, targetHeight)
     val inputName = session.inputNames.first()
     val outputName = session.outputNames.first()
     return try {
-      OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())).use { input ->
-        session.run(mapOf(inputName to input)).use { result ->
+      synchronized(ocrLock) {
+        OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())).use { input ->
+          session.run(mapOf(inputName to input)).use { result ->
           val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
           val tensor = rawValue as? OnnxTensor
             ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
           val output = readTensor(tensor)
-          decodeCtc(output, tensor.info.shape, dictionary)
+            decodeCtc(output, tensor.info.shape, dictionary)
+          }
         }
       }
     } finally {
       resized.recycle()
     }
-  }
-
-  private fun isolateText(source: Bitmap): Bitmap {
-    val pixels = IntArray(source.width * source.height)
-    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-    for (index in pixels.indices) {
-      val pixel = pixels[index]
-      val luminance = (0.299f * Color.red(pixel) + 0.587f * Color.green(pixel) + 0.114f * Color.blue(pixel)).roundToInt()
-      val value = if (luminance >= 217) 255 else (luminance * 0.72f).roundToInt().coerceIn(0, 255)
-      pixels[index] = Color.rgb(value, value, value)
-    }
-    return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
   }
 
   private fun bitmapToChw(bitmap: Bitmap, width: Int, height: Int): FloatArray {
@@ -167,9 +158,12 @@ class HishflowOcrModule : Module() {
     val data = FloatArray(plane * 3)
     for (index in 0 until plane) {
       val pixel = pixels[index]
-      data[index] = ((Color.red(pixel) / 255f) - 0.5f) / 0.5f
-      data[plane + index] = ((Color.green(pixel) / 255f) - 0.5f) / 0.5f
-      data[plane * 2 + index] = ((Color.blue(pixel) / 255f) - 0.5f) / 0.5f
+      val r = (Color.red(pixel) / 255.0f - 0.5f) / 0.5f
+      val g = (Color.green(pixel) / 255.0f - 0.5f) / 0.5f
+      val b = (Color.blue(pixel) / 255.0f - 0.5f) / 0.5f
+      data[index] = r
+      data[plane + index] = g
+      data[plane * 2 + index] = b
     }
     return data
   }
