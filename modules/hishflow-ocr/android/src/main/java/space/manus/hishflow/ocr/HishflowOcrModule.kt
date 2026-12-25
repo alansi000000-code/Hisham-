@@ -22,7 +22,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 class HishflowOcrModule : Module() {
-  private val detectionSize = 960
+  private val detectionSize = 640
   private val ocrLock = Any()
 
   override fun definition() = ModuleDefinition {
@@ -95,7 +95,8 @@ class HishflowOcrModule : Module() {
         val mapSize = height * width
         if (height <= 0 || width <= 0 || output.size < mapSize) throw IllegalStateException("خريطة الكشف فارغة")
         val offset = output.size - mapSize
-        val boxes = connectedComponents(output, offset, width, height, 0.20f)
+        var boxes = connectedComponents(output, offset, width, height, 0.20f)
+if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 0.08f)
         val mappedBoxes = boxes.map { box ->
           val x0 = box.x * detectionSize / width
           val y0 = box.y * detectionSize / height
@@ -272,7 +273,6 @@ class HishflowOcrModule : Module() {
     if (numClasses <= 0 || timeSteps <= 0) throw IllegalStateException("خرج التعرف فارغ")
     val alignedDictionary = MutableList(numClasses) { "" }
     for (index in 1 until min(dictionary.size, numClasses)) alignedDictionary[index] = dictionary[index]
-    if (numClasses > 1) alignedDictionary[numClasses - 1] = " "
     val text = StringBuilder()
     var previous = -1
     for (step in 0 until timeSteps) {
