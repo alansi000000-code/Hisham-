@@ -129,7 +129,7 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
     val bottom = ceil((box.y + box.height).toDouble()).toInt().coerceIn(top + 1, source.height)
     val crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
     val targetHeight = 48
-    val naturalWidth = (crop.width * targetHeight.toDouble() / crop.height).roundToInt()
+   val naturalWidth = (crop.width * targetHeight.toDouble() / crop.height * 1.25).roundToInt()
     val targetWidth = max(16, min(640, (naturalWidth / 16.0).roundToInt() * 16))
     val resized = Bitmap.createScaledBitmap(crop, targetWidth, targetHeight, true)
     if (resized !== crop) crop.recycle()
@@ -290,7 +290,7 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
       if (best == 0) {
         blankSteps++
       } else {
-        if (blankSteps >= 3 && text.isNotEmpty() && text.last() != ' ') {
+        if (blankSteps >= 8 && text.isNotEmpty() && text.last() != ' ') {
           text.append(' ')
         }
         blankSteps = 0
