@@ -314,10 +314,12 @@ if (boxes.isEmpty()) boxes = connectedComponents(output, offset, width, height, 
   }
 
   private fun rtlVisualToLogical(value: String): String {
-    return value.split(" ").joinToString(" ") { word ->
-      reverseArabicLettersInWord(word)
-    }
+  val words = value.split(" ").filter { it.isNotEmpty() }.map { word ->
+    reverseArabicLettersInWord(word)
   }
+  return words.reversed().joinToString(" ")
+}
+
 
   private fun reverseArabicLettersInWord(word: String): String {
     val output = StringBuilder(word.length)
