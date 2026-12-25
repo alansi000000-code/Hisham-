@@ -83,28 +83,18 @@ function normalizeDigits(value) {
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
 }
 
-function isArabicConnectingCharacter(character) {
-  return /[\u0600-\u06ff]/.test(character) && !/[اأإآدذرزوؤءةى]/.test(character);
-}
-
-function fixArabicWordFragmentation(value) {
-  return value.replace(/([\u0600-\u06ff])\s+(?=[\u0600-\u06ff])/g, (match, previousCharacter) => (
-    isArabicConnectingCharacter(previousCharacter) ? "" : match
-  ));
-}
-
 function cleanForCsv(value) {
-  return fixArabicWordFragmentation(normalizeDigits(value)
+  return normalizeDigits(value)
     .replace(/٫/g, ".")
     .replace(/(?<=\d)[,،](?=\d{3}(?!\d))/g, "")
     .replace(/(?<=\d)[,،](?=\d{2}(?!\d))/g, ".")
-    .replace(/[|_~]/g, "")
+    .replace(/[,،|_~]/g, "")
     .replace(/[ \t]+/g, " ")
     .replace(/الاحمالي|الإحمالى/g, "الإجمالي")
     .replace(/الصافى/g, "الصافي")
     .replace(/المبلع/g, "المبلغ")
     .replace(/التاربح/g, "التاريخ")
-    .trim());
+    .trim();
 }
 
 function sortResults(results) {
@@ -129,13 +119,12 @@ function sortResults(results) {
           if (index === 0) return cleanForCsv(item.text);
           const previous = ordered[index - 1];
           const gap = previous.box.x - (item.box.x + item.box.width);
-          const separator = gap > 0.25 * Math.max(previous.box.height, item.box.height) ? " " : "";
+          const separator = gap > 2.2 * Math.max(previous.box.height, item.box.height) ? "\t" : " ";
           return `${separator}${cleanForCsv(item.text)}`;
         })
         .join("");
     })
     .filter(Boolean)
-    .map((line) => fixArabicWordFragmentation(line))
     .join("\n");
 }
 

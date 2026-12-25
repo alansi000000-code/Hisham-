@@ -93,8 +93,8 @@ class HishflowOcrModule : Module() {
         val mapSize = height * width
         if (height <= 0 || width <= 0 || output.size < mapSize) throw IllegalStateException("خريطة الكشف فارغة")
         val offset = output.size - mapSize
-        val boxes = connectedComponents(output, offset, width, height, 0.20f)
-        return boxes.map { box ->
+        val boxes = connectedComponents(output, offset, width, height, 0.22f)
+        val mappedBoxes = boxes.map { box ->
           val x0 = box.x * detectionSize / width
           val y0 = box.y * detectionSize / height
           val x1 = (box.x + box.width) * detectionSize / width
@@ -106,6 +106,7 @@ class HishflowOcrModule : Module() {
             ((y1 - y0) / letterboxed.scale).coerceIn(1f, source.height.toFloat()),
           )
         }
+        return mergeWordBoxes(mappedBoxes)
       }
     }
   }
@@ -122,23 +123,41 @@ class HishflowOcrModule : Module() {
     val right = ceil((box.x + box.width).toDouble()).toInt().coerceIn(left + 1, source.width)
     val bottom = ceil((box.y + box.height).toDouble()).toInt().coerceIn(top + 1, source.height)
     val crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+    val enhanced = isolateText(crop)
+    crop.recycle()
     val targetHeight = 48
-    val naturalWidth = (crop.width * targetHeight.toDouble() / crop.height).roundToInt()
+    val naturalWidth = (enhanced.width * targetHeight.toDouble() / enhanced.height).roundToInt()
     val targetWidth = max(16, min(640, (naturalWidth / 16.0).roundToInt() * 16))
-    val resized = Bitmap.createScaledBitmap(crop, targetWidth, targetHeight, true)
-    if (resized !== crop) crop.recycle()
+    val resized = Bitmap.createScaledBitmap(enhanced, targetWidth, targetHeight, true)
+    if (resized !== enhanced) enhanced.recycle()
     val inputData = bitmapToChw(resized, targetWidth, targetHeight)
     val inputName = session.inputNames.first()
     val outputName = session.outputNames.first()
-    OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())).use { input ->
-      session.run(mapOf(inputName to input)).use { result ->
-        val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
-        val tensor = rawValue as? OnnxTensor
-          ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
-        val output = readTensor(tensor)
-        return decodeCtc(output, tensor.info.shape, dictionary)
+    return try {
+      OnnxTensor.createTensor(environment, FloatBuffer.wrap(inputData), longArrayOf(1, 3, targetHeight.toLong(), targetWidth.toLong())).use { input ->
+        session.run(mapOf(inputName to input)).use { result ->
+          val rawValue = result.get(outputName).orElse(null) ?: result.firstOrNull()?.value
+          val tensor = rawValue as? OnnxTensor
+            ?: throw IllegalStateException("خرج النموذج ليس Tensor: ${rawValue?.javaClass?.name}")
+          val output = readTensor(tensor)
+          decodeCtc(output, tensor.info.shape, dictionary)
+        }
       }
+    } finally {
+      resized.recycle()
     }
+  }
+
+  private fun isolateText(source: Bitmap): Bitmap {
+    val pixels = IntArray(source.width * source.height)
+    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+    for (index in pixels.indices) {
+      val pixel = pixels[index]
+      val luminance = (0.299f * Color.red(pixel) + 0.587f * Color.green(pixel) + 0.114f * Color.blue(pixel)).roundToInt()
+      val value = if (luminance >= 217) 255 else (luminance * 0.72f).roundToInt().coerceIn(0, 255)
+      pixels[index] = Color.rgb(value, value, value)
+    }
+    return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
   }
 
   private fun bitmapToChw(bitmap: Bitmap, width: Int, height: Int): FloatArray {
@@ -208,13 +227,45 @@ class HishflowOcrModule : Module() {
           }
         }
       }
-      if (area >= 8 && maxX - minX + 1 >= 3 && maxY - minY + 1 >= 3) {
+      if (area >= 8 && maxX - minX + 1 >= 4 && maxY - minY + 1 >= 4) {
         val expandX = (maxX - minX + 1) * 0.18f
         val expandY = (maxY - minY + 1) * 0.25f
         boxes.add(Box(minX - expandX, minY - expandY, (maxX - minX + 1) + expandX * 2, (maxY - minY + 1) + expandY * 2))
       }
     }
     return boxes
+  }
+
+  private fun mergeWordBoxes(boxes: List<Box>): List<Box> {
+    val merged = boxes.toMutableList()
+    var changed = true
+    while (changed) {
+      changed = false
+      outer@ for (firstIndex in 0 until merged.size) {
+        for (secondIndex in firstIndex + 1 until merged.size) {
+          val first = merged[firstIndex]
+          val second = merged[secondIndex]
+          val verticalOverlap = max(0f, min(first.y + first.height, second.y + second.height) - max(first.y, second.y))
+          val overlapRatio = verticalOverlap / min(first.height, second.height).coerceAtLeast(1f)
+          val horizontalGap = if (first.x <= second.x) {
+            max(0f, second.x - (first.x + first.width))
+          } else {
+            max(0f, first.x - (second.x + second.width))
+          }
+          if (overlapRatio > 0.60f && horizontalGap < 0.12f * min(first.height, second.height)) {
+            val left = min(first.x, second.x)
+            val top = min(first.y, second.y)
+            val right = max(first.x + first.width, second.x + second.width)
+            val bottom = max(first.y + first.height, second.y + second.height)
+            merged[firstIndex] = Box(left, top, right - left, bottom - top)
+            merged.removeAt(secondIndex)
+            changed = true
+            break@outer
+          }
+        }
+      }
+    }
+    return merged
   }
 
   private fun decodeCtc(data: FloatArray, dims: LongArray, dictionary: List<String>): String {
@@ -256,22 +307,26 @@ class HishflowOcrModule : Module() {
   }
 
   private fun rtlVisualToLogical(value: String): String {
-    val output = StringBuilder(value.length)
+    return value.split(" ", ignoreCase = false, limit = -1).joinToString(" ") { word ->
+      reverseArabicLettersInWord(word)
+    }
+  }
+
+  private fun reverseArabicLettersInWord(word: String): String {
+    val output = StringBuilder(word.length)
     var index = 0
-    while (index < value.length) {
-      if (isNumericCharacter(value[index])) {
+    while (index < word.length) {
+      if (isNumericCharacter(word[index])) {
         val start = index
-        while (index < value.length && isNumericCharacter(value[index])) index++
-        output.append(value.substring(start, index))
-        continue
+        while (index < word.length && isNumericCharacter(word[index])) index++
+        output.append(word.substring(start, index))
+      } else if (!isArabicLetterOrMark(word[index])) {
+        output.append(word[index++])
+      } else {
+        val start = index
+        while (index < word.length && isArabicLetterOrMark(word[index]) && !isNumericCharacter(word[index])) index++
+        output.append(word.substring(start, index).reversed())
       }
-      if (!isArabicLetterOrMark(value[index])) {
-        output.append(value[index++])
-        continue
-      }
-      val start = index
-      while (index < value.length && isArabicLetterOrMark(value[index])) index++
-      output.append(value.substring(start, index).reversed())
     }
     return output.toString()
   }
